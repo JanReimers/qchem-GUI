@@ -37,7 +37,7 @@ from qviz.scene import field_to_imagedata
 from qviz.workspace import Workspace, RunStatus
 from qviz.backends import default_registry, solid2_deck
 from qviz.backends.base import data_structure
-from qviz import materials, molecules, states
+from qviz import materials, molecules, states, stationarity
 from qviz.setup_panel import SetupPanel
 from qviz.backends.solid2 import _import_qchem_py
 from qviz.scfview import SCFView, export_column
@@ -571,14 +571,19 @@ class MainWindow(QtWidgets.QMainWindow):
             kind = "exact resume" if how.get("exact") else f"warm, {len(how['warm'])} differences" if how else ""
             cont = (f"   ↻ continued{' on ' + acc if acc else ''}{' (' + kind + ')' if kind else ''}"
                     if solid2_deck.continues_from(r.spec) else "")
-            self.run_list.addItem(f"{_STATUS_ICON[r.status]}  {r.summary}   E={e}{cont}" + (f"   ⛁ {states.human(n)}" if n else ""))
+            v = stationarity.verdict(r.result)       # converged on the energy alone? (read from the run's own report)
+            self.run_list.addItem(f"{_STATUS_ICON[r.status]}  {r.summary}   E={e}{cont}" + (f"   ⛁ {states.human(n)}" if n else "")
+                                  + ("   ⚠ energy only" if v and v[1] else ""))
+            if v:
+                self.run_list.item(self.run_list.count() - 1).setToolTip(v[0])
             if r is ws.selected: sel_row = i
         if sel_row >= 0: self.run_list.setCurrentRow(sel_row)
         self._syncing = False
         self._show_disk(ws)
         sel = ws.selected
         if sel is not None and sel.is_ready:
-            self.statusBar().showMessage(f"{sel.summary}:  E = {sel.energy:.6f} Ha")
+            v = stationarity.verdict(sel.result)
+            self.statusBar().showMessage(f"{sel.summary}:  E = {sel.energy:.6f} Ha" + (f"   {'⚠ ' if v[1] else ''}{v[0]}" if v else ""))
         elif sel is not None and sel.status is RunStatus.FAILED:
             self.statusBar().showMessage(f"{sel.summary} failed: {sel.error}")
         if sel is not None and sel.is_ready and self._live_run is None and sel is not self._scf_shown:

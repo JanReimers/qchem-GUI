@@ -303,6 +303,15 @@ class ScfKnobs(unittest.TestCase):
         deck = solid2_deck.to_deck(si)["scf"]
         self.assertEqual((deck["minDeltaRhoPerElectron"], deck["minDeltaFD"]), (1e-6, "off"))
 
+    def test_the_certifies_line_turns_amber_on_an_energy_only_run(self):
+        p = self.panel
+        self.assertTrue(p.certifies.text().startswith("a stationary density ([F,D] < 1e-5 and Δρ < 1e-4)"), p.certifies.text())
+        self.assertEqual(p.certifies.styleSheet(), "")
+        for k, v in (("gate_de", "1e-8"), ("gate_fd", "off"), ("gate_drho", "off")):
+            p.gates[k].setCurrentText(v); p.gates[k].activated.emit(p.gates[k].currentIndex())
+        self.assertTrue(p.certifies.text().startswith("the ENERGY to 1e-8 only"), p.certifies.text())
+        self.assertNotEqual(p.certifies.styleSheet(), "", "energy only: the line is amber")
+
     def test_an_unstated_gate_shows_its_value(self):
         p = self.panel
         self.assertEqual({k: b.currentText() for k, b in p.gates.items()},

@@ -25,7 +25,7 @@ from typing import Callable, Optional
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from . import basisinfo, basismenu, bse, geometry, gridinfo, materials, molecules, policyinfo, states, symmetry
+from . import basisinfo, basismenu, bse, geometry, gridinfo, materials, molecules, policyinfo, states, stationarity, symmetry
 from .backends import solid2_deck
 from .backends.base import BackendRegistry, code_block, data_structure
 from .backends.solid2 import mesh_for
@@ -68,6 +68,8 @@ GATE_KNOBS = (("gate_fd", "[F,D] below", "the worst irrep's orbital gradient [F,
 GATE_CHOICES = ("off", "1e-3", "1e-4", "1e-5", "1e-6", "1e-7", "1e-8", "1e-9", "1e-10")
 #: what an unstated gate IS (SCFParams' defaults; a crystal's deck reads the same struct -- tests pin it to the resolved deck)
 GATE_DEFAULTS = {"gate_fd": 1e-5, "gate_drho": 1e-4, "gate_de": "off", "gate_dfd": "off"}
+#: the "This run certifies" line when no gate on the density is on: the energy alone (qviz.stationarity)
+CERTIFIES_AMBER = "color: #9a6700; border: 1px solid #d4a72c; border-radius: 3px; padding: 3px"
 LEBEDEV_DEGREES = (5, 7, 9, 11, 15, 17, 19, 21, 23, 29, 31, 35, 41, 47)   # the library's Lebedev menu (13/25/27: excluded there)
 SWITCH_ATS = ("default (1e-6)", "1e-4", "1e-5", "1e-6", "1e-7", "1e-8", "off (stall only)")                                     # the back end Build runs on (the library's own pre-SCF steps)
 
@@ -443,6 +445,15 @@ class SetupPanel(QtWidgets.QWidget):
                 None if (v := "off" if i == 0 else float(b.currentText())) == GATE_DEFAULTS[k] else v}}}, f"gate {k}"))
             f.addRow(label, box)
             self.gates[key] = box
+        # what the gates that are on certify (OpenWork "GUI: teach the difference between ENERGY convergence and STATIONARITY")
+        self.certifies = QtWidgets.QLabel(); self.certifies.setWordWrap(True)
+        self.certifies.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
+        gates_help = QtWidgets.QToolButton(); gates_help.setText("?")
+        gates_help.setToolTip("Energy convergence vs stationarity: what each gate certifies")
+        gates_help.clicked.connect(lambda: QtWidgets.QMessageBox.information(self, "Energy convergence vs stationarity",
+                                                                              stationarity.HELP_TEXT))
+        certifies_row = QtWidgets.QHBoxLayout(); certifies_row.addWidget(self.certifies, 1); certifies_row.addWidget(gates_help)
+        f.addRow("This run certifies", certifies_row)
         self.maxit = QtWidgets.QSpinBox(); self.maxit.setRange(1, 10000); self.maxit.setValue(100)
         self.maxit.setToolTip("A safety net, never the recipe: a run that hits it FAILS")
         self.maxit.editingFinished.connect(lambda: self._edit({"accuracy": {"scf": {"max_iter": self.maxit.value()}}}, "max_iter"))
@@ -1076,6 +1087,9 @@ class SetupPanel(QtWidgets.QWidget):
             d = GATE_DEFAULTS[key]
             box.setToolTip(box.toolTip().split("  [")[0] + f"  [default {d if d == 'off' else _sci(d)}"
                            + ("; stated" if key in scf else "") + "]")
+        text, energy_only = stationarity.certifies({k: scf.get(k, d) for k, d in GATE_DEFAULTS.items()})
+        self.certifies.setText(text)
+        self.certifies.setStyleSheet(CERTIFIES_AMBER if energy_only else "")
         self.mom_check.setChecked(bool(scf.get("mom")))
         self.mom_start.setValue(int(scf.get("mom_start") or 0))
         self._scf_form.setRowVisible(self.mom_start, bool(scf.get("mom")))
