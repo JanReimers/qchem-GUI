@@ -144,8 +144,9 @@ class SetupPanel(QtWidgets.QWidget):
         self.new_btn.setPopupMode(QtWidgets.QToolButton.InstantPopup)
         self.new_menu = QtWidgets.QMenu(self.new_btn); self.new_btn.setMenu(self.new_menu)
         self.new_menu.aboutToShow.connect(self._fill_new_menu)
-        head.addWidget(self.mode_label, 1); head.addWidget(self.new_btn); head.addWidget(self.copy_btn); head.addWidget(self.draft_btn)
-        outer.addLayout(head)
+        # The title on its own (wrapping) line, the buttons under it: side by side they set the dock's minimum width (382 px).
+        head.addStretch(1); head.addWidget(self.new_btn); head.addWidget(self.copy_btn); head.addWidget(self.draft_btn)
+        outer.addWidget(self.mode_label); outer.addLayout(head)
         # the library's policies, as the record states them: refusals and warnings shown, automatic choices one click away
         self.policy_loud = QtWidgets.QLabel(); self.policy_loud.setWordWrap(True)
         self.policy_loud.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
@@ -160,17 +161,22 @@ class SetupPanel(QtWidgets.QWidget):
             outer.addWidget(w); w.setVisible(False)
 
         self.tabs = QtWidgets.QTabWidget(); self.tabs.setDocumentMode(True)
+        # The tab bar SCROLLS (full names, never elided to "St…") rather than setting the dock's minimum width: at the sash's narrowest
+        # the seven tabs were clipped (user via lane G 2026-11-03).  Each page sits in a scroll area, so a page wider than the dock scrolls too.
+        self.tabs.setUsesScrollButtons(True); self.tabs.tabBar().setElideMode(QtCore.Qt.ElideNone)
         outer.addWidget(self.tabs, 1)
         self._build_structure(); self._build_hamiltonian(); self._build_basis(); self._build_scf(); self._build_grids()
         self._build_spec(); self._build_codes()
 
         foot = QtWidgets.QFormLayout()
-        strip = QtWidgets.QWidget(); sh = QtWidgets.QHBoxLayout(strip); sh.setContentsMargins(0, 0, 0, 0)
+        # The back ends in a GRID, three to a row: in one row the five of them were the widest thing outside the scrolled pages and set
+        # the dock's minimum width -- the sash "stops before it should" (user via lane G 2026-11-03; 369 px of a 390 px minimum).
+        strip = QtWidgets.QWidget(); sh = QtWidgets.QGridLayout(strip); sh.setContentsMargins(0, 0, 0, 0)
         self.be_checks: dict[str, QtWidgets.QCheckBox] = {}
-        for name in registry.names():
+        for i, name in enumerate(registry.names()):
             cb = QtWidgets.QCheckBox(name + (" (illustration)" if registry.get(name).capabilities().synthetic else ""))
-            cb.toggled.connect(self._on_ticks); sh.addWidget(cb); self.be_checks[name] = cb
-        sh.addStretch(1)
+            cb.toggled.connect(self._on_ticks); sh.addWidget(cb, i // 3, i % 3); self.be_checks[name] = cb
+        sh.setColumnStretch(3, 1)
         foot.addRow("Run on", strip)
         self.undo_btn = QtWidgets.QPushButton("Undo last edit")
         self.reason = QtWidgets.QLabel(); self.reason.setWordWrap(True); self.reason.setStyleSheet("color:#cf222e")
@@ -506,7 +512,8 @@ class SetupPanel(QtWidgets.QWidget):
 
     def _build_spec(self):
         w = QtWidgets.QWidget(); lay = QtWidgets.QVBoxLayout(w)
-        lay.addWidget(QtWidgets.QLabel("The run spec (back-end neutral; yours and the agent's)"))
+        spec_title = QtWidgets.QLabel("The run spec (back-end neutral; yours and the agent's)"); spec_title.setWordWrap(True)
+        lay.addWidget(spec_title)   # wraps: this page is not in a scroll area, so an unwrapped title set the dock's minimum width
         self.spec_view = QtWidgets.QPlainTextEdit(); self.spec_view.setFont(_mono())
         lay.addWidget(self.spec_view, 1)
         row = QtWidgets.QHBoxLayout()
