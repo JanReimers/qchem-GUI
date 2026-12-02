@@ -19,7 +19,7 @@ The back-end strip is option 2.2: every back end that CAN run the spec as stated
 with their reasons on hover.
 """
 from __future__ import annotations
-import os, signal, sys, pathlib
+import os, signal, sys, pathlib, time
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
 # VTK's interactor needs X11/GLX; a native Wayland surface can't host it -> force xcb.
@@ -160,6 +160,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self._split = False           # is the viewport currently two linked panes?
         self._fld_cache = {}          # GUI-side field cache: key -> ScalarField|None (off-thread sampled)
         self._sample_bridges = []     # in-flight sample bridges, kept alive until they fire
+        self._sampling = {}           # field-cache key -> monotonic start (s): the samples IN FLIGHT, one per key (a slider drag
+                                      # during an 80³ crystal sweep must not queue a second one behind it on the serial pool)
+        self._sampling_key = None     # the key the single view is WAITING for (its overlay ticks), else None
         self.setWindowTitle("qchem viz")
         self.resize(1360, 860)
         self._settings = QtCore.QSettings("qchem-GUI", "desktop")
@@ -168,6 +171,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._bridge.changed.connect(lambda: self._on_ws_change(self.ws))
         self._pool = QtCore.QThreadPool()
         self._pool.setMaxThreadCount(1)          # serialize computes (integral cache is a global singleton)
+        self._sampling_timer = QtCore.QTimer(self); self._sampling_timer.timeout.connect(self._sampling_tick)
         self._build_ui()
         self._set_workspace(Workspace("Untitled", registry=REGISTRY))
         # open-shell default (on-tenet), DRAFTED only: a run starts on the user's ▶ Run, never on its own
@@ -784,29 +788,60 @@ class MainWindow(QtWidgets.QMainWindow):
             self._render_field(None, None); return
         if key in self._fld_cache:           # already sampled -> render immediately (slider drags land here)
             self._render_field(self._fld_cache[key], struct); return
-        # cache miss: the n^3 sample is ~2 s -> do it OFF the GUI thread; show the molecule meanwhile
-        self._render_field(None, struct)
-        self.statusBar().showMessage("sampling field … (window stays responsive)")
+        # cache miss: the n^3 sample runs OFF the GUI thread (a molecule's ~2 s; a crystal's 80³ cell can take tens of seconds,
+        # user 2026-11-12: "The wires just appeared").  Meanwhile the atoms show under a "sampling …" overlay with its elapsed
+        # time, and the controls that only shape a field are greyed until it arrives.
+        self._start_sample(key, sampler)
+        self._render_field(None, struct, sampling_key=key)
+        self.statusBar().showMessage("sampling the field … (window stays responsive)")
+
+    def _start_sample(self, key, sampler):
+        """Sample `key` off the GUI thread, unless it is already in flight (then its one result serves every waiter)."""
+        if key in self._sampling:
+            return
+        self._sampling[key] = time.monotonic()
         bridge = _SampleBridge(); self._sample_bridges.append(bridge)
-        bridge.done.connect(lambda err, k=key, st=struct, b=bridge: self._on_sample_done(k, st, err, b))
+        bridge.done.connect(lambda err, k=key, b=bridge: self._on_sample_done(k, err, b))
         self._pool.start(_SampleTask(key, sampler, self._fld_cache, bridge))
 
-    def _on_sample_done(self, key, struct, err, bridge):
+    _SAMPLING_LABEL = {"density": "the electron density ρ", "spin": "the spin density ρ↑−ρ↓", "orbital": "the orbital", "drho": "Δρ"}
+
+    def _sampling_text(self, key) -> str:
+        t0 = self._sampling.get(key)
+        waited = f"  {time.monotonic() - t0:.0f} s" if t0 is not None else ""
+        return f"sampling {self._SAMPLING_LABEL.get(key[1], 'the field')} …{waited}\nthe field controls wake when it arrives"
+
+    def _sampling_tick(self):
+        key = self._sampling_key
+        if key is None or key not in self._sampling or self._split:
+            self._sampling_timer.stop(); return
+        self.plotter.add_text(self._sampling_text(key), position="upper_left", font_size=11, name="sampling")
+        self.plotter.render()
+
+    def _set_field_controls_enabled(self, on: bool):
+        """The controls that only SHAPE a drawn field (iso, representation, slice, ...): greyed while there is none yet."""
+        for w in (self.rep_box, self.logrho, self.iso, self.slice_on, self.axis_box, self.slice, self.sweep_on):
+            w.setEnabled(on)
+
+    def _on_sample_done(self, key, err, bridge):
         if bridge in self._sample_bridges:
             self._sample_bridges.remove(bridge)
-        if err:
-            self.statusBar().showMessage(f"field sampling failed: {err}"); return
+        t0 = self._sampling.pop(key, None)
+        took = f" (sampled in {time.monotonic() - t0:.1f} s)" if t0 is not None else ""
         if self._split:                      # split view redraws both panes from the (now warmer) cache
             self._refresh_3d(); return
         # render only if the finished sample is STILL what's selected (guards rapid field switches)
         run, cur_key, _s, cur_struct = self._field_spec()
         if cur_key != key:
             return
+        if err:
+            self._render_field(None, cur_struct)     # drop the overlay: nothing is coming
+            self.statusBar().showMessage(f"field sampling failed: {err}"); return
         f = self._fld_cache.get(key)
         if f is None and key[1] == "spin":
             self.statusBar().showMessage("Spin density: this run is unpolarized (ρ↑=ρ↓) -- set multiplicity > 1")
         elif run is not None and run.is_ready:
-            self.statusBar().showMessage(f"{run.summary}:  E = {run.energy:.6f} Ha")
+            self.statusBar().showMessage(f"{run.summary}:  E = {run.energy:.6f} Ha{took}")
         self._render_field(f, cur_struct)
 
     def _draw_field(self, p, f, struct):
@@ -840,7 +875,8 @@ class MainWindow(QtWidgets.QMainWindow):
         elif struct is not None:                 # no field yet (sampling in flight) -> show the molecule
             scene.add_structure(p, struct)
 
-    def _render_field(self, f, struct):
+    def _render_field(self, f, struct, sampling_key=None):
+        """Draw `f` (None: the atoms alone).  `sampling_key`: the field is still being sampled -- overlay its progress."""
         p = self.plotter
         rep = self.rep_box.currentText()
         rep_changed = rep != getattr(self, "_last_rep", None)   # switching rep re-frames the view
@@ -863,6 +899,11 @@ class MainWindow(QtWidgets.QMainWindow):
             p.reset_camera(); p.camera.zoom(0.85)    # fit the new run + a little breathing room
             self._cam_run = self.ws.selected
         self._last_rep = rep
+        self._sampling_key = sampling_key
+        self._set_field_controls_enabled(sampling_key is None)
+        if sampling_key is not None:
+            p.add_text(self._sampling_text(sampling_key), position="upper_left", font_size=11, name="sampling")
+            self._sampling_timer.start(1000)
         p.render()
 
     # -- split view: two linked panes -------------------------------------
@@ -892,16 +933,8 @@ class MainWindow(QtWidgets.QMainWindow):
                 panes.append((run, self._fld_cache[key], struct))
             else:                                    # sample this pane off-thread; redraw when it lands
                 panes.append((run, None, struct))
-                bridge = _SampleBridge(); self._sample_bridges.append(bridge)
-                bridge.done.connect(lambda err, b=bridge: self._on_compare_sample_done(b))
-                self._pool.start(_SampleTask(key, sampler, self._fld_cache, bridge))
+                self._start_sample(key, sampler)
         self._draw_compare(panes)
-
-    def _on_compare_sample_done(self, bridge):
-        if bridge in self._sample_bridges:
-            self._sample_bridges.remove(bridge)
-        if self._split:
-            self._refresh_3d()                       # both panes redraw from the warmer cache
 
     def _draw_compare(self, panes):
         p = self.plotter
@@ -926,6 +959,8 @@ class MainWindow(QtWidgets.QMainWindow):
             p.reset_camera(); p.camera.zoom(0.85)    # propagates to the linked pane
             self._cam_pair = pair
         self._last_rep = rep
+        self._sampling_key = None                    # a pane still sampling shows its atoms; it redraws when its field lands
+        self._set_field_controls_enabled(True)
         p.render()
 
     def _toggle_spin(self, on):
