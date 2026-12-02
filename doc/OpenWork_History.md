@@ -20,3 +20,13 @@ shows only New draft).  Inside a page a row wider than the dock (the long Core /
 the page's scroll area scrolls it sideways, which is honest overflow rather than a clipped dock.  Suite 259 OK.
 
 Original row: | **GUI Setup panel clips at its narrowest; something stops the dock sash early** (user via lane G, 2026-11-03: "not very concerned … right now") | with the dock sash at its limit the upper tab bar, the Method drop-down and the Core checkbox label ("pseudopotential …") are slightly clipped, and the sash stops before it should (cause unknown) | lane G, when picked up: find what sets the dock's minimum width (likely one widget's minimumSizeHint), then let the tabs scroll and long labels elide or wrap.  GUI-side only · `~/Code/qchem-GUI` (Setup panel) |
+
+## Crystal field sample's cost ✅ (2026-12-02, lane G)
+
+qchem 13b5c228f (landed ace19ea22): `pybind/qchem_bridge.cpp` `sample_box` hands the box to the field's batch `operator()(rvec3vec_t)`
+in slabs of at least 65536 points, threaded over the points (`InnerThreads`, so `Threads(openmp=N)` applies); `tSpinDensity` got
+the same batch override (user ruling 2026-12-02), gated bit-identical to pointwise on triplet O2.  NaF rocksalt (valence_lowq_sph,
+k111) 80³ density through the GUI path: 21.7 s → 8.0 s wall, CPU unchanged (~21 s).  The GUI needed no change.
+
+Original row: | **GUI 3D view: the crystal field sample's cost** (user 2026-11-12; the visible "sampling…" state ✅ 2026-12-01, lane G) | the overlay is done: the atoms show under "sampling ρ … N s", the field-shaping controls grey until the field lands, a refresh during a sample no longer queues another 80³ sweep on the serial pool (one sample per field key), and the status bar says how long it took (`tests/test_sampling_overlay.py`).  What is left is the WAIT: NaF (valence_lowq_sph, k111) samples 80³ in 25 s, and `Threads(openmp=4)` gives 20 s at CPU = wall, i.e. serial.  Cause: the binding's `sample_box` (`pybind/qchem_bridge.cpp`) calls the density POINTWISE, 512k times, and the converged crystal density has no batched `operator()(rvec3vec_t)` (the default loops the pointwise one), so the run's threads have nothing to thread.  A cancel was considered and not built: the sample is one uninterruptible library call, so a cancel would only stop the waiting, not the work | (1) library: a batched, threaded evaluation of the crystal density on a point list (Φ = basis at the points, ρ = Σ (ΦD)∘Φ, as the SCF's samplers already do); (2) binding (pybind/, owner's call): `sample_box` hands the whole box to that batch call; then time NiO · `pybind/qchem_bridge.cpp` `sample_box`, `src/Math/ScalarFunction.C` |
+
