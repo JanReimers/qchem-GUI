@@ -247,11 +247,15 @@ class Toolset:
                 "summary": "; ".join(loud) or (f"{len(chosen)} automatic choice(s), no refusal or warning" if chosen
                                                else f"no policy acted ({source})")}
 
+    # The basis section's per-function data stays home: usage (the last fill's {irrep, index, pop} rows) and usageHistory
+    # (every iteration's populations, for the heat map) scale with functions x iterations; the agent reads shells and conditioning.
+    _BASIS_BULK = ("usage", "usageHistory")
+
     def get_basis(self, run_id: Optional[int] = None) -> dict:
         rec, source, spec, licensed = self._record_of(run_id)
         cond = gridinfo.conditioning(rec)
-        raw = [{k: v for k, v in run["basis"].items() if k != "usage"}         # usage: per-function populations, bulky
-               for run in (rec or {}).values() if run.get("basis")]
+        raw = [{k: v for k, v in run["basis"].items() if k not in self._BASIS_BULK}
+                for run in (rec or {}).values() if run.get("basis")]
         return {"is_result": True, "licensed": licensed, "source": source, "basis": basisinfo.basis_name(spec),
                 "elements": [{"element": e, "atoms": n, "shells": sh, "functions_per_atom": f}
                              for e, n, sh, f in basisinfo.element_rows(spec, rec)],

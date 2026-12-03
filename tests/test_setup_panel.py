@@ -539,7 +539,8 @@ class GridsTab(unittest.TestCase):
         be = Solid2Backend()
         job = be.translate(w)
         res = be.run(job)
-        self.assertIn("basis", job.live["running@live"], "the record so far, taken at iteration 1 on the run's own thread")
+        self.assertIn("scf", job.live["running@live"], "the record so far, taken at iteration 1 on the run's own thread")
+        # (not "basis": a run files basis.usage after its last fill, so its basis section appears only at the end)
         lines, rows = gridinfo.built(res.record)
         self.assertRegex(lines[0], r"^XC mesh: Becke, 3 atoms × \d+ radial × \d+ directions \(Lebedev L=\d+\) = [\d,]+ points",
                          "the mesh's own report (hamiltonian.nonlinearMesh), filed before iteration 1")
