@@ -572,6 +572,17 @@ class GridsTab(unittest.TestCase):
         mixer_only = {"si@t": {"hamiltonian": {"nonlinearMesh": {"kind": "Becke"}}, "densityMixer": {"vxcFitGrid": fit}}}
         self.assertFalse(any(l.startswith("Vxc fit") for l in gridinfo.built(mixer_only)[0]), "a Becke run's only raster is the mixer's")
 
+    def test_a_fold_is_read_from_rows_and_from_an_old_keyed_record(self):
+        from qviz import gridinfo
+        row = {"site": "XC mesh", "ops": 4, "raw": 1000, "reps": 260, "factor": 1000 / 260}
+        self.assertEqual(gridinfo.fold({"folds": [{"site": "V_loc-long {G}-star", "ops": 48}, row]}, "XC mesh"), row,
+                         "rows since D-REPORT-TREE-REVIEW C2: the site is a field")
+        self.assertEqual(gridinfo.fold({"folds": {"XC mesh": {"ops": 0, "raw": 9, "reps": 9}}}, "XC mesh")["raw"], 9,
+                         "a record saved before keyed them by site")
+        self.assertIsNone(gridinfo.fold({}, "XC mesh"))
+        lines, _ = gridinfo.built({"water@t": {"folds": [row]}})
+        self.assertEqual(lines[0], "XC mesh: 1,000 points, 260 after the 4-operation fold")
+
     def test_a_mesh_that_reports_itself_is_read_as_filed(self):
         from qviz import gridinfo
         rec = {"water@t": {"hamiltonian": {"nonlinearMesh": {"kind": "Becke", "natom": 3, "radial": "MHL", "nRadial": 50,

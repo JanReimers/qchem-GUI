@@ -26,6 +26,15 @@ from .spec import RunSpec
 LADDER_COLUMNS = ("Level", "FFT grid", "Ecut (Ha)", "G vectors", "Role")
 
 
+def fold(run: dict, site: str) -> Optional[dict]:
+    """One fold site's row from a run's ``folds``: rows ``[{site, ops, raw, reps, factor}]`` since D-REPORT-TREE-REVIEW C2
+    (2026-12-03); a record saved before keyed them by site."""
+    folds = run.get("folds") or []
+    if isinstance(folds, dict):
+        return folds.get(site)
+    return next((r for r in folds if r.get("site") == site), None)
+
+
 def planned(spec: RunSpec) -> list[str]:
     """What the spec asks for, before anything is built: the molecular XC mesh, or a crystal's k-mesh and density Ecut."""
     st, ph, ac = spec.structure, spec.physics, spec.accuracy
@@ -137,7 +146,7 @@ def built(record: Optional[dict]) -> tuple[list[str], list[tuple]]:
             lines.append(_mesh_line(what, m))
     for build in (True, False):
         for run in _runs(record, build):
-            mesh = (run.get("folds") or {}).get("XC mesh")
+            mesh = fold(run, "XC mesh")
             if mesh and "points" not in q:
                 lines.append(f"XC mesh: {mesh['raw']:,} points"
                              + (f", {mesh['reps']:,} after the {mesh['ops']}-operation fold" if mesh.get("ops") else ""))
