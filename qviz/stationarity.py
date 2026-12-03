@@ -14,6 +14,8 @@ from __future__ import annotations
 import math
 from typing import Optional
 
+from qviz.scfresults import last_scf_result
+
 #: the Setup panel's "?" beside the gates: one paragraph
 HELP_TEXT = (
     "<b>Energy convergence is not stationarity.</b>  An SCF can stop on three kinds of gate.  <b>|ΔE/E|</b> watches the total "
@@ -61,28 +63,11 @@ def certifies(gates: dict) -> tuple[str, bool]:
 
 
 # -- after the run -------------------------------------------------------------------------------------------------------
-def _last_result(record) -> Optional[dict]:
-    """The LAST `result` section anywhere in a run record (a run report nests its runs; a pilot's re-convergence comes last)."""
-    found = None
-    def walk(x):
-        nonlocal found
-        if isinstance(x, dict):
-            for k, v in x.items():
-                if k == "result" and isinstance(v, dict) and "converged" in v:
-                    found = v
-                walk(v)
-        elif isinstance(x, list):
-            for v in x:
-                walk(v)
-    walk(record or {})
-    return found
-
-
 def gates_of(result) -> Optional[list[dict]]:
     """The gates of a finished run's last iterate, [{name, threshold, last, met}], from its run report's `result.gates`; else
     from the last SCF row's cells (a gate cell = a log-scale convergence measure the code CAN gate on); None when the code
     reports neither (another code's run: no claim either way)."""
-    res = _last_result(getattr(result, "record", None))
+    res = last_scf_result(getattr(result, "record", None))
     if res is not None and isinstance(res.get("gates"), list):
         return [{"name": g.get("name"), "threshold": g.get("threshold"), "last": g.get("last"), "met": g.get("met")}
                 for g in res["gates"]]
@@ -107,7 +92,7 @@ def verdict(result) -> Optional[tuple[str, bool]]:
     if gates is None:
         return None
     held = [g for g in gates if _is_stationarity(g["name"] or "") and g["threshold"] is not None and g["met"]]
-    pilot = (_last_result(getattr(result, "record", None)) or {}).get("pilotIterations")
+    pilot = (last_scf_result(getattr(result, "record", None)) or {}).get("pilotIterations")
     tail = "; its grids were chosen on |dE| alone" if pilot else ""
     if held:
         return ("Stationary: " + ", ".join(f"{g['name']} {_sci(g['last'])} < {_sci(g['threshold'])}" for g in held) + tail, False)

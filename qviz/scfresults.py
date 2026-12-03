@@ -1,0 +1,31 @@
+"""THE ONE READER of a run report's SCF results (user ruling 2026-12-03, relayed by the controller): a run's report has NO root
+`result`.  Each SCF files its `result` one level into the scope that ran it -- the run's own SCF, each raster-pilot re-convergence,
+each geometry step or session point -- and the run's final answer is the LAST result in run sequence.  So no reader looks up
+`run["result"]`: it asks here.  A result is a `result` object carrying `converged`; the walk follows the record's own order (a run
+report is ordered json, and Python dicts keep it), so "in order" is run sequence."""
+from __future__ import annotations
+
+from typing import Optional
+
+
+def scf_results(record) -> list[dict]:
+    """Every SCF result in the record, in run sequence (a record of several runs: each run in its filing order)."""
+    out: list[dict] = []
+
+    def walk(x):
+        if isinstance(x, dict):
+            for k, v in x.items():
+                if k == "result" and isinstance(v, dict) and "converged" in v:
+                    out.append(v)
+                walk(v)
+        elif isinstance(x, list):
+            for v in x:
+                walk(v)
+    walk(record or {})
+    return out
+
+
+def last_scf_result(record) -> Optional[dict]:
+    """The run's final answer: the last SCF result in run sequence, or None when no SCF ran."""
+    rs = scf_results(record)
+    return rs[-1] if rs else None
