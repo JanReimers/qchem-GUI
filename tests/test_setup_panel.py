@@ -251,6 +251,25 @@ class BasisDetails(unittest.TestCase):
         total = sum(b["nFunctions"] for b in gridinfo._section(record, "basis").get("perIrrep") or [])
         self.assertEqual(sum(n * f for _, n, _, f in rows), total, "the rows add up to the library's per-irrep count")
 
+    def test_a_crystal_s_shells_are_the_library_s_rows_too_never_a_parse_of_its_bsd(self):
+        """A crystal's Build files basis.elements (qchem f9903af40, both basis paths): the tab reads those rows, as a molecule's,
+        and has nothing before a Build (its .bsd parse, Cartesian counts of the UNTRIMMED basis, is gone)."""
+        from qviz import basisinfo, gridinfo
+        from qviz.backends.solid2 import Solid2Backend, _import_qchem_py
+        from tests.test_solid2_deck import SI, crystal
+        qc, why = _import_qchem_py()
+        if qc is None:
+            self.skipTest(why)
+        si = crystal("Si", *SI, accuracy={"representation": {"basis": "sipp_sr"}})
+        self.assertEqual(basisinfo.element_rows(si), [], "before a Build the GUI reads no basis file of its own")
+        self.assertIn("Build (or Run) shows the shells per element", basisinfo.summary(si)[0])
+        be = Solid2Backend()
+        record = be.build(be.translate(si))
+        rows = basisinfo.element_rows(si, record)
+        self.assertEqual(rows, [("Si", 2, "3s 3p", 12)], "basis.elements, as the library built sipp_sr (spherical p: 3 per shell)")
+        self.assertEqual(sum(n * f for _, n, _, f in rows), gridinfo._section(record, "basis")["nFunctions"],
+                         "the rows add up to the library's function count per cell")
+
 
 class ScfKnobs(unittest.TestCase):
     def setUp(self):

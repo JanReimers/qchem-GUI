@@ -1,24 +1,19 @@
 """
 qviz.basisinfo -- what a spec's orbital basis IS, before any SCF.  The shells on each element, its size and the overlap's
 conditioning are the library's own record (a Build's or a run's basis section: basis.elements, gridinfo.conditioning), never
-recomputed here.  The one exception is a CRYSTAL's shells per element: the library files no basis.elements for a solid yet
-(its Gaussian basis is built outside a "basis" scope -- OpenWork, lane S), so those are still read from the .bsd file.
+recomputed here -- for a crystal too since qchem f9903af40 (lane B, 2026-12-02): its rows describe the basis the run uses, the
+TRIMMED one after basis.autoTrim, which a parse of the .bsd file could not.
 
 A small S eigenvalue is a near-linear dependence: diffuse functions on neighbouring atoms spanning almost the same
 space.  The condition number s_max/s_min says how much the SCF's orthogonalization amplifies round-off.
 """
 from __future__ import annotations
 
-from collections import Counter
 from typing import Optional
 
 from . import gridinfo
-from .backends import gaussian_basis
 from .backends.solid2 import basis_for
 from .spec import RunSpec
-
-_L = "spdfgh"
-_CART = (1, 3, 6, 10, 15, 21)                     # Cartesian components per l (a crystal's .bsd read only)
 
 
 def basis_name(spec: RunSpec) -> str:
@@ -36,29 +31,9 @@ def basis_file(spec: RunSpec) -> Optional[str]:
 
 def element_rows(spec: RunSpec, record: Optional[dict] = None) -> list[tuple[str, int, str, int]]:
     """(element, atoms of it, contracted shells like "3s 2p 1d", functions per atom) per element: the library's own rows
-    (basis.elements) from \a record (a Build's or a run's).  A molecule with no record yet has none (summary() says Build fills
-    them).  A crystal, whose build files none yet, reads its .bsd: shells "no block in <basis>" (0 functions) for an element the
-    file lacks, functions counted Cartesian."""
-    lib = gridinfo.basis_elements(record)
-    if lib:
-        return [(r["element"], r["atoms"], r["shells"], r["nFunctions"]) for r in lib]
-    if spec.structure.kind != "crystal":
-        return []
-    name = basis_name(spec)
-    file = basis_file(spec)
-    try:
-        data = gaussian_basis.read_bsd_file(file) if file else gaussian_basis.read_bsd(name)
-    except (OSError, ValueError):
-        data = {}
-    out = []
-    for el, n in Counter(s.element for s in spec.structure.sites).items():
-        shells = data.get(el.upper())
-        if not shells:
-            out.append((el, n, f"no block in {name}", 0))
-            continue
-        per_l = Counter(l for l, _ in shells)
-        out.append((el, n, " ".join(f"{per_l[l]}{_L[l]}" for l in sorted(per_l)), sum(_CART[l] for l, _ in shells)))
-    return out
+    (basis.elements) from \a record (a Build's or a run's), for a molecule and a crystal alike.  With no record yet there are none
+    (summary() says Build fills them): the GUI reads no basis file of its own."""
+    return [(r["element"], r["atoms"], r["shells"], r["nFunctions"]) for r in gridinfo.basis_elements(record)]
 
 
 def fits(spec: RunSpec, record: Optional[dict]) -> list[str]:
@@ -82,5 +57,6 @@ def summary(spec: RunSpec) -> list[str]:
         return [f"{name} radial basis (the radial atom: blocked by l, m analytic): Build (or Run) shows its functions per l "
                 "and the overlap's conditioning"]
     if spec.structure.kind != "molecule":
-        return [f"{name}: a crystal's overlap is per k -- Build (or Run) shows its conditioning (the [basis trim] report)"]
+        return [f"{name}: Build (or Run) shows the shells per element, the function count and the overlap's conditioning "
+                "(a crystal's is per k: the [basis trim] report)"]
     return [f"{name}: Build (or Run) shows the shells per element, the function count and the overlap's conditioning per irrep"]
