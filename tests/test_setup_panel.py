@@ -572,16 +572,25 @@ class GridsTab(unittest.TestCase):
         mixer_only = {"si@t": {"hamiltonian": {"nonlinearMesh": {"kind": "Becke"}}, "densityMixer": {"vxcFitGrid": fit}}}
         self.assertFalse(any(l.startswith("Vxc fit") for l in gridinfo.built(mixer_only)[0]), "a Becke run's only raster is the mixer's")
 
-    def test_a_fold_is_read_from_rows_and_from_an_old_keyed_record(self):
+    def test_fold_rows_are_found_where_each_builder_filed_them(self):
         from qviz import gridinfo
-        row = {"site": "XC mesh", "ops": 4, "raw": 1000, "reps": 260, "factor": 1000 / 260}
-        self.assertEqual(gridinfo.fold({"folds": [{"site": "V_loc-long {G}-star", "ops": 48}, row]}, "XC mesh"), row,
-                         "rows since D-REPORT-TREE-REVIEW C2: the site is a field")
-        self.assertEqual(gridinfo.fold({"folds": {"XC mesh": {"ops": 0, "raw": 9, "reps": 9}}}, "XC mesh")["raw"], 9,
-                         "a record saved before keyed them by site")
-        self.assertIsNone(gridinfo.fold({}, "XC mesh"))
-        lines, _ = gridinfo.built({"water@t": {"folds": [row]}})
-        self.assertEqual(lines[0], "XC mesh: 1,000 points, 260 after the 4-operation fold")
+        scf = {"site": "XC mesh", "ops": 4, "raw": 1000, "reps": 260, "factor": 1000 / 260}
+        seed = {"site": "XC mesh", "ops": 0, "raw": 1200, "reps": 1200, "factor": 1.0}
+        run = {"basis": {"seedHamiltonian": {"Vxc_DFT": {"folds": [seed]}}},
+               "hamiltonian": {"nonlinearMesh": {"kind": "Becke", "natom": 3, "radial": "MHL", "nRadial": 50, "angular": "Lebedev",
+                                                 "L": 23, "nDirs": 194, "points": 1000, "dropped": 0},
+                               "Vxc_DFT": {"folds": [scf]}}}
+        self.assertEqual(gridinfo.fold_rows(run), [seed, scf], "a tree search, in filing order")
+        self.assertEqual(gridinfo.fold_rows(run["hamiltonian"]), [scf], "the SCF mesh's row sits under its hamiltonian, not the seed's")
+        lines, _ = gridinfo.built({"water build@t": run})
+        self.assertEqual(lines[0], "XC mesh: Becke, 3 atoms × 50 radial × 194 directions (Lebedev L=23) = 1,000 points, "
+                                   "260 after the 4-operation fold")
+
+    def test_the_radial_atoms_mesh_reads_as_radial_only(self):
+        from qviz import gridinfo
+        rec = {"Ne@t": {"hamiltonian": {"nonlinearMesh": {"kind": "Becke", "natom": 1, "radial": "MHL", "nRadial": 50,
+                                                      "angular": "none (radial-only)", "L": 0, "nDirs": 1, "points": 50}}}}
+        self.assertEqual(gridinfo.built(rec)[0][0], "XC mesh: Becke, radial only, 50 radial (MHL) = 50 points")
 
     def test_a_mesh_that_reports_itself_is_read_as_filed(self):
         from qviz import gridinfo

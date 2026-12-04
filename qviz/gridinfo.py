@@ -26,13 +26,25 @@ from .spec import RunSpec
 LADDER_COLUMNS = ("Level", "FFT grid", "Ecut (Ha)", "G vectors", "Role")
 
 
-def fold(run: dict, site: str) -> Optional[dict]:
-    """One fold site's row from a run's ``folds``: rows ``[{site, ops, raw, reps, factor}]`` since D-REPORT-TREE-REVIEW C2
-    (2026-12-03); a record saved before keyed them by site."""
-    folds = run.get("folds") or []
-    if isinstance(folds, dict):
-        return folds.get(site)
-    return next((r for r in folds if r.get("site") == site), None)
+def fold_rows(node) -> list[dict]:
+    """Every fold row under \a node, in filing order: each builder files its own `folds` rows [{site, ops, raw, reps, factor}] in
+    its own scope (lane B's A2, main d5ac998fc), so a reader SEARCHES the section it cares about (a run's `hamiltonian`, a seed)
+    instead of reading one run-root list.  `ops` = the ops the DENSITY is averaged over (0 = none); a mesh's own invariance is
+    its `pointGroupOps`."""
+    out: list[dict] = []
+
+    def walk(x):
+        if isinstance(x, dict):
+            for k, v in x.items():
+                if k == "folds" and isinstance(v, list):
+                    out.extend(r for r in v if isinstance(r, dict))
+                else:
+                    walk(v)
+        elif isinstance(x, list):
+            for v in x:
+                walk(v)
+    walk(node)
+    return out
 
 
 def planned(spec: RunSpec) -> list[str]:
@@ -125,6 +137,8 @@ def coulomb_fit_details(record: Optional[dict]) -> list[str]:
 
 def _mesh_line(what: str, m: dict) -> str:
     """One mesh as its report states it: atom-centred (radial × directions) or uniform (N)."""
+    if str(m.get("angular", "")).startswith("none"):     # the radial atom's mesh: "none (radial-only)", nDirs 1
+        return f"{what}: {m.get('kind', 'Becke')}, radial only, {m.get('nRadial', m.get('radial'))} radial ({m.get('radial', '')}) = {m['points']:,} points"
     if "nDirs" in m:
         return (f"{what}: {m.get('kind', 'Becke')}, {m.get('natom', '?')} atoms × {m.get('nRadial', m.get('radial'))} radial"
                 f" × {m['nDirs']} directions (Lebedev L={m.get('L', '?')}) = {m['points']:,} points"
@@ -144,12 +158,9 @@ def built(record: Optional[dict]) -> tuple[list[str], list[tuple]]:
     for what, m in (("XC mesh", q), ("PP mesh", h.get("ppQuadrature")), ("Vxc fit mesh", vxc.get("auxiliaryFit"))):
         if m and "points" in m:                 # each integration mesh's own report (a Coulomb fit has none: see the top)
             lines.append(_mesh_line(what, m))
-    for build in (True, False):
-        for run in _runs(record, build):
-            mesh = fold(run, "XC mesh")
-            if mesh and "points" not in q:
-                lines.append(f"XC mesh: {mesh['raw']:,} points"
-                             + (f", {mesh['reps']:,} after the {mesh['ops']}-operation fold" if mesh.get("ops") else ""))
+    xc = next((r for r in fold_rows(vxc) if r.get("site") == "XC mesh" and r.get("ops")), None)
+    if xc and lines and lines[0].startswith("XC mesh"):    # the XC term's own fold row: the density averaged over ops
+        lines[0] += f", {xc['reps']:,} after the {xc['ops']}-operation fold"
     if "densityEcut" in g:                      # {value, source: stated | floor}; a run saved before lane B's 4303815f6: the floor, a number
         de = g["densityEcut"] if isinstance(g["densityEcut"], dict) else {"value": g["densityEcut"], "source": "floor"}
         lines.append(f"density Ecut: {de['value']:g} Ha (stated)" if de.get("source") == "stated" else
