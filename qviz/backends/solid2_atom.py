@@ -52,8 +52,8 @@ def why_not(spec: RunSpec) -> Optional[str]:
         return f"a pseudo-atom needs a functional with a pseudopotential set ({', '.join(_PP_SET)})"
     if ph.hubbard:
         return "no DFT+U on the radial atom"
-    if ph.occupations.smearing != "none":
-        return "the radial atom fills by its configuration: no smearing"
+    if ph.occupations.smearing not in ("none", "fermi-dirac"):
+        return f"smearing {ph.occupations.smearing}: the radial atom smears Fermi-Dirac only"
     if sc.get("impose_symmetry") is False:
         return "the radial atom is spherical by construction: it cannot run unimposed"
     if set(code_block(spec, "solid2")) - {"deck", "threads"}:
@@ -76,6 +76,8 @@ def to_options(spec: RunSpec) -> dict:
         o["accelerator"] = sc["accelerator"]
     if sc.get("seed"):
         o["seed"] = sc["seed"]
+    if ph.occupations.smearing == "fermi-dirac":            # the deck's one-stage scf block: the bridge reads it as a deck does
+        o["scf"] = {"smearingkT": float(ph.occupations.kT_Ha)}
     deck = copy.deepcopy(code_block(spec, "solid2").get("deck") or {})
     deck.pop("state", None)
     return _merge(o, deck)
@@ -99,4 +101,6 @@ def resolved(spec: RunSpec) -> dict:
             "spin": ("polarized" if o["spin"] == "Polarized" else "unpolarized")
                     + ", configuration " + (a.get("configuration") or "Hund's rules (the library's)"),
             "ε": f"{o.get('accuracy', LIB_EPS):g} Ha/atom" + (" (stated)" if "accuracy" in o else " (the library's default)"),
-            "accelerator": o.get("accelerator", "Auto (the facade's policy)")}
+            "accelerator": o.get("accelerator", "Auto (the facade's policy)"),
+            "occupations": f"Fermi-Dirac, kT = {o['scf']['smearingkT']:g} Ha" if "smearingkT" in (o.get("scf") or {})
+                           else "integer (the configuration's fill)"}

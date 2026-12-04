@@ -81,6 +81,19 @@ class TheOptions(unittest.TestCase):
         self.assertNotIn("pseudopotential", o["atom"]); self.assertNotIn("valence", o["atom"])
         self.assertEqual(A.resolved(s)["core"], "pseudopotential gth-lda-valence (valence electrons only)")
 
+    def test_a_fermi_dirac_atom_states_its_kT_in_the_decks_scf_block(self):
+        # The library takes an atom's smearing kT (the deck's one-stage scf block); the GUI passes it the same way (CleanCode, controller
+        # 2026-12-04: a capability the deck reaches and the GUI could not is a defect, not a note).
+        d = atom("O", theory="DFT", functional="LDA").to_dict()
+        d["physics"]["occupations"] = {"smearing": "fermi-dirac", "kT_Ha": 0.01}
+        s = RunSpec.from_dict(d)
+        self.assertIsNone(A.why_not(s))
+        self.assertEqual(A.to_options(s)["scf"], {"smearingkT": 0.01})
+        self.assertEqual(A.resolved(s)["occupations"], "Fermi-Dirac, kT = 0.01 Ha")
+        d["physics"]["occupations"] = {"smearing": "gaussian", "kT_Ha": 0.01}
+        self.assertIn("Fermi-Dirac only", A.why_not(RunSpec.from_dict(d)))
+        self.assertNotIn("scf", A.to_options(atom("O")), "an integer fill states no scf block")
+
     def test_another_code_refuses_the_radial_atom_by_name(self):
         s = atom("Ne", theory="DFT", functional="LDA")
         reasons = [c.reason for c in Cp2kBackend().capabilities().features if not c.check(s)]
@@ -102,6 +115,15 @@ class BuildRunContinue(unittest.TestCase):
         self.assertEqual([L["label"] for L in r.levels][:2], ["s", "s"])
         self.assertIsNone(r.orbital, "the radial atom draws no per-orbital 3-D field")
         self.assertIn("radial atom", be.why_no_snapshot(atom("He")))
+
+    def test_a_smeared_atom_runs_at_its_stated_kT(self):
+        be = solid2()
+        s = atom("C", theory="DFT", functional="LDA", accuracy=Accuracy(scf={"max_iter": 3}))
+        d = s.to_dict(); d["physics"]["occupations"] = {"smearing": "fermi-dirac", "kT_Ha": 0.02}
+        r = be.run(be.translate(RunSpec.from_dict(d)))
+        stds = [run["scf"]["standard"] for k, run in r.record.items() if isinstance(run, dict) and "standard" in (run.get("scf") or {})]
+        self.assertTrue(stds, "the run filed its scf header")
+        self.assertEqual(stds[-1]["smearingkT"], 0.02, "the stated kT reached the atom's SCF")
 
     def test_a_cation_runs_with_its_charge(self):
         be = solid2()
