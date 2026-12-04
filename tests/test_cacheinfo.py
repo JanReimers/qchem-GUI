@@ -10,7 +10,7 @@ def _record():
     return {
         "water build@t0": {"basis": {"cache": {"overlapBytes": 4096.0, "overlapEntries": 1.0}},
                            "cache": {"kineticBytes": 4096.0, "kineticEntries": 1.0}},
-        "water@t1": {"scf": {}, "cache": {"eri4DirectBytes": 524288.0, "eri4DirectEntries": 1.0,
+        "water@t1": {"scf": {}, "cache": {"eri4DirectBytes": 524288.0, "eri4DirectEntries": 1.0, "densityMemoBytes": 0.0,
                                           "repulsion3CBytes": 0.0, "repulsion3CEntries": 1.0},
                      "gridPilot": {"reconvergences": [{"basis": {"cache": {"overlapBytes": 4096.0, "overlapEntries": 1.0}}}]}},
         "gridPilot reference (x + 8)@t2": {"reference": {"by": "gridPilot"}, "cache": {"overlapBytes": 1e9, "overlapEntries": 1.0}},
@@ -38,6 +38,16 @@ class CacheInfo(unittest.TestCase):
         s = cacheinfo.summary(_record())
         self.assertTrue(s.startswith("integral caches 0.5 MB in 4 place(s): eri4Direct 0.5 MB"), s)
         self.assertIn("filled with 0 bytes counted: repulsion3C", s)
+
+    def test_a_gpw_runs_memo_depth_is_a_setting_not_a_table(self):
+        rec = {"si build@t0": {"basis": {"cache": {"overlapBytes": 4096.0, "overlapEntries": 1.0, "memoDepth": 4}}},
+               "si@t1": {"scf": {}, "cache": {"densityMemoBytes": 2097152.0, "gatherMemoBytes": 1048576.0}}}
+        self.assertEqual(cacheinfo.memo_depth(rec), 4)
+        self.assertNotIn("memoDepth", cacheinfo.by_kind(rec))
+        s = cacheinfo.summary(rec)
+        self.assertIn("densityMemo 2.0 MB", s)
+        self.assertTrue(s.endswith("(replay memo depth 4)"), s)
+        self.assertIsNone(cacheinfo.memo_depth(_record()))
 
     def test_no_record_says_so(self):
         self.assertIn("none recorded yet", cacheinfo.summary(None))

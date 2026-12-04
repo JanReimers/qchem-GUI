@@ -50,10 +50,21 @@ def totals(record: Optional[dict]) -> dict[str, float]:
     return out
 
 
+def memo_depth(record: Optional[dict]) -> Optional[int]:
+    """The GPW replay memos' depth (`cache.memoDepth`: the GPW_COLLOC_MEMO resource knob, filed by each GPW block as it is built;
+    user ruling 2026-12-04 "(a) Keep, report it"); None when the run has no GPW block."""
+    for _, tally in caches(record):
+        if isinstance(tally.get("memoDepth"), (int, float)):
+            return int(tally["memoDepth"])
+    return None
+
+
 def by_kind(record: Optional[dict]) -> dict[str, dict[str, float]]:
     """The totals regrouped per table kind: {"overlap": {"Bytes": .., "Entries": ..}, "primitive": {"Bytes": ..}, ...}."""
     out: dict[str, dict[str, float]] = {}
     for k, v in totals(record).items():
+        if k == "memoDepth":            # a setting, not a table: see memo_depth
+            continue
         suffix = next((s for s in _SUFFIXES if k.endswith(s) and len(k) > len(s)), "")
         kind = k[: -len(suffix)] if suffix else k
         out.setdefault(kind, {})[suffix or "value"] = v
@@ -76,4 +87,5 @@ def summary(record: Optional[dict]) -> str:
     unsized = sorted(k for k, d in kinds.items() if d.get("Entries") and not d.get("Bytes"))
     return (f"integral caches {_mb(sum(b for _, b in sized))} in {places} place(s): "
             + ", ".join(f"{k} {_mb(b)}" for k, b in sized)
-            + (f"; filled with 0 bytes counted: {', '.join(unsized)}" if unsized else ""))
+            + (f"; filled with 0 bytes counted: {', '.join(unsized)}" if unsized else "")
+            + (f" (replay memo depth {memo_depth(record)})" if memo_depth(record) is not None else ""))
