@@ -1,0 +1,48 @@
+"""qviz.cacheinfo: a run's integral-cache tallies, totalled over every place the record files them (D-REPORT-TREE-REVIEW D6)."""
+import unittest
+
+from qviz import cacheinfo
+
+
+def _record():
+    # The shapes a molecule's record has (lane B's layout): basis.cache in the build, the seed's fills at the build root, the
+    # iterations' fills at the SCF run root, and a reference run that is not the run's.
+    return {
+        "water build@t0": {"basis": {"cache": {"overlapBytes": 4096.0, "overlapEntries": 1.0}},
+                           "cache": {"kineticBytes": 4096.0, "kineticEntries": 1.0}},
+        "water@t1": {"scf": {}, "cache": {"eri4DirectBytes": 524288.0, "eri4DirectEntries": 1.0,
+                                          "repulsion3CBytes": 0.0, "repulsion3CEntries": 1.0},
+                     "gridPilot": {"reconvergences": [{"basis": {"cache": {"overlapBytes": 4096.0, "overlapEntries": 1.0}}}]}},
+        "gridPilot reference (x + 8)@t2": {"reference": {"by": "gridPilot"}, "cache": {"overlapBytes": 1e9, "overlapEntries": 1.0}},
+    }
+
+
+class CacheInfo(unittest.TestCase):
+    def test_every_place_in_run_order_and_no_reference_run(self):
+        where = [w for w, _ in cacheinfo.caches(_record())]
+        self.assertEqual(where, ["water build@t0 ▸ basis", "water build@t0", "water@t1",
+                                 "water@t1 ▸ gridPilot ▸ reconvergences[0] ▸ basis"])
+
+    def test_totals_sum_each_key_over_its_places(self):
+        t = cacheinfo.totals(_record())
+        self.assertEqual(t["overlapBytes"], 8192.0)      # the build's and the re-converged basis's, not the reference's 1e9
+        self.assertEqual(t["overlapEntries"], 2.0)
+        self.assertEqual(t["eri4DirectBytes"], 524288.0)
+
+    def test_by_kind_splits_the_suffix(self):
+        k = cacheinfo.by_kind(_record())
+        self.assertEqual(k["eri4Direct"], {"Bytes": 524288.0, "Entries": 1.0})
+        self.assertEqual(k["kinetic"]["Bytes"], 4096.0)
+
+    def test_summary_names_the_total_the_kinds_and_an_unsized_table(self):
+        s = cacheinfo.summary(_record())
+        self.assertTrue(s.startswith("integral caches 0.5 MB in 4 place(s): eri4Direct 0.5 MB"), s)
+        self.assertIn("filled with 0 bytes counted: repulsion3C", s)
+
+    def test_no_record_says_so(self):
+        self.assertIn("none recorded yet", cacheinfo.summary(None))
+        self.assertIn("none recorded yet", cacheinfo.summary({"x@t": {"scf": {}}}))
+
+
+if __name__ == "__main__":
+    unittest.main()

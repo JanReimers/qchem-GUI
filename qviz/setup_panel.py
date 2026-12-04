@@ -25,7 +25,7 @@ from typing import Callable, Optional
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from . import basisinfo, basismenu, basisusage, bse, geometry, gridinfo, materials, molecules, policyinfo, states, stationarity, symmetry
+from . import basisinfo, basismenu, basisusage, bse, cacheinfo, geometry, gridinfo, materials, molecules, policyinfo, states, stationarity, symmetry
 from .backends import solid2_deck
 from .backends.base import BackendRegistry, code_block, data_structure
 from .backends.solid2 import mesh_for
@@ -1235,7 +1235,7 @@ class SetupPanel(QtWidgets.QWidget):
             lines = [f"overlap {per} (the library's record):"] + rec
         else:
             lines = basisinfo.summary(s)
-        self.basis_summary.setText("\n".join(lines + basisinfo.fits(s, record)))
+        self.basis_summary.setText("\n".join(lines + basisinfo.fits(s, record) + ([cacheinfo.summary(record)] if record else [])))
         self.usage_btn.setEnabled(basisusage.basis_usage(record) is not None)
         rows = basisinfo.element_rows(s, record)
         self.basis_table.setRowCount(len(rows))

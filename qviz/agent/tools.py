@@ -17,7 +17,7 @@ import itertools
 from dataclasses import dataclass, field
 from typing import Callable, Optional
 
-from .. import basisinfo, basisusage, compare, gridinfo, molecules, policyinfo
+from .. import basisinfo, basisusage, cacheinfo, compare, gridinfo, molecules, policyinfo
 from ..scfresults import is_reference
 from ..backends import solid2_deck
 from ..backends.base import BackendRegistry
@@ -261,7 +261,8 @@ class Toolset:
         return {"is_result": True, "licensed": licensed, "source": source, "basis": basisinfo.basis_name(spec),
                 "elements": [{"element": e, "atoms": n, "shells": sh, "functions_per_atom": f}
                              for e, n, sh, f in basisinfo.element_rows(spec, rec)],
-                "conditioning": cond, "usage": basisusage.summary(basisusage.basis_usage(rec)), "record": raw,
+                "conditioning": cond, "usage": basisusage.summary(basisusage.basis_usage(rec)),
+                "caches": cacheinfo.summary(rec), "record": raw,
                 "summary": "; ".join(cond) or f"no basis record yet ({source})"}
 
     def compare_results(self, run_id: int) -> dict:
