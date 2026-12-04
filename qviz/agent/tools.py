@@ -17,7 +17,8 @@ import itertools
 from dataclasses import dataclass, field
 from typing import Callable, Optional
 
-from .. import basisinfo, compare, gridinfo, molecules, policyinfo
+from .. import basisinfo, basisusage, compare, gridinfo, molecules, policyinfo
+from ..scfresults import is_reference
 from ..backends import solid2_deck
 from ..backends.base import BackendRegistry
 from ..spec import Z_OF, RunSpec, SpecError, molecule
@@ -235,7 +236,7 @@ class Toolset:
         rec, source, spec, licensed = self._record_of(run_id)
         lines, ladder = gridinfo.built(rec)
         raw = [{k: run[k] for k in gridinfo.GRID_SECTIONS if run.get(k)} for key, run in (rec or {}).items()
-               if not key.startswith("gridAudit") and any(run.get(k) for k in gridinfo.GRID_SECTIONS)]
+               if not is_reference(key, run) and any(run.get(k) for k in gridinfo.GRID_SECTIONS)]
         return {"is_result": True, "licensed": licensed, "source": source, "planned": gridinfo.planned(spec), "built": lines,
                 "ladder": [dict(zip(gridinfo.LADDER_COLUMNS, row)) for row in ladder], "record": raw,
                 "summary": "; ".join(lines) or f"no grids built yet ({source})"}
@@ -247,9 +248,10 @@ class Toolset:
                 "summary": "; ".join(loud) or (f"{len(chosen)} automatic choice(s), no refusal or warning" if chosen
                                                else f"no policy acted ({source})")}
 
-    # The basis section's per-function data stays home: usage (the last fill's {irrep, index, pop} rows) and usageHistory
-    # (every iteration's populations, for the heat map) scale with functions x iterations; the agent reads shells and conditioning.
-    _BASIS_BULK = ("usage", "usageHistory")
+    # Per-function data stays home: the build's basis.functions (one label row per function) scales with the basis, and an SCF's
+    # scf.basisUsage (usage, usageHistory: the heat map's) with functions x iterations.  The agent reads shells, conditioning and
+    # the usage SUMMARY line; a record saved before lane B's ff35c4564 filed usage/usageHistory inside basis (still kept out).
+    _BASIS_BULK = ("functions", "usage", "usageHistory")
 
     def get_basis(self, run_id: Optional[int] = None) -> dict:
         rec, source, spec, licensed = self._record_of(run_id)
@@ -259,7 +261,7 @@ class Toolset:
         return {"is_result": True, "licensed": licensed, "source": source, "basis": basisinfo.basis_name(spec),
                 "elements": [{"element": e, "atoms": n, "shells": sh, "functions_per_atom": f}
                              for e, n, sh, f in basisinfo.element_rows(spec, rec)],
-                "conditioning": cond, "record": raw,
+                "conditioning": cond, "usage": basisusage.summary(basisusage.basis_usage(rec)), "record": raw,
                 "summary": "; ".join(cond) or f"no basis record yet ({source})"}
 
     def compare_results(self, run_id: int) -> dict:

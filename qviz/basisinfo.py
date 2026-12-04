@@ -38,7 +38,7 @@ def element_rows(spec: RunSpec, record: Optional[dict] = None) -> list[tuple[str
 
 def fits(spec: RunSpec, record: Optional[dict]) -> list[str]:
     """The Basis tab's other bases -- what the run fits ρ (Hartree) and Vxc in -- as the record files them
-    (hamiltonian.<term>.fitbasis: [{role, name, nFunctions}]).  Hartree-Fock has none: its Coulomb and exchange are analytic."""
+    (hamiltonian.<term>.fitbasis: [{role, name, nFunctions, elements}]).  Hartree-Fock has none: its Coulomb and exchange are analytic."""
     ph = spec.physics
     if spec.structure.kind != "crystal" and not (ph.theory == "DFT" or ph.core == "pseudopotential"):
         return ["fit bases: none -- Hartree-Fock's Coulomb and exchange are analytic four-centre integrals"]
@@ -46,7 +46,14 @@ def fits(spec: RunSpec, record: Optional[dict]) -> list[str]:
     if not got:
         return ["fit bases (Hartree ρ fit, Vxc fit): Build (or Run) fills this from the library's record"]
     return [f"{f.get('role', 'fit')}: {f.get('name', '?')}" + (f", {f['nFunctions']} functions" if "nFunctions" in f else "")
-            for f in got] + gridinfo.coulomb_fit_details(record)
+            + _fit_shells(f) for f in got] + gridinfo.coulomb_fit_details(record)
+
+
+def _fit_shells(row: dict) -> str:
+    """A fit basis's shells per element, as it read them from its file while it built: they file inside its own fitbasis row
+    (lane B's B3; "" when it files none, e.g. a plane-wave fit)."""
+    els = [e for e in row.get("elements") or [] if isinstance(e, dict) and e.get("shells")]
+    return " (" + "; ".join(f"{e.get('element', '?')}: {e['shells']}" for e in els) + ")" if els else ""
 
 
 def summary(spec: RunSpec) -> list[str]:

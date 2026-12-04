@@ -558,7 +558,7 @@ class GridsTab(unittest.TestCase):
         g = {"raster": {"x": 0, "vlocX": 0, "xcX": 0}, "rasterSource": "pilot"}
         built = gridinfo.built({"nio build@1": {"grids": g}})[0]
         self.assertIn("rasters: the ball's own for now -- ε sizes them in the raster pilot at the start of Run (Build stops before it)", built)
-        ran = gridinfo.built({"nio@2": {"grids": g, "rasterPilot": {"settled": True}}})[0]
+        ran = gridinfo.built({"nio@2": {"grids": g, "gridPilot": {"sizes": "rasters", "settled": True}, "scf": {}}})[0]
         self.assertIn("rasters: the ball's own (sized by the pilot)", ran)
 
     def test_a_fit_grid_is_named_for_whose_it_is(self):

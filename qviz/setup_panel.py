@@ -25,7 +25,7 @@ from typing import Callable, Optional
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from . import basisinfo, basismenu, bse, geometry, gridinfo, materials, molecules, policyinfo, states, stationarity, symmetry
+from . import basisinfo, basismenu, basisusage, bse, geometry, gridinfo, materials, molecules, policyinfo, states, stationarity, symmetry
 from .backends import solid2_deck
 from .backends.base import BackendRegistry, code_block, data_structure
 from .backends.solid2 import mesh_for
@@ -341,7 +341,11 @@ class SetupPanel(QtWidgets.QWidget):
                                    "the near-null space (a pop-out table; the result is a stated trim)")
         self.shells_btn.clicked.connect(self._open_shells)
         trim_row = QtWidgets.QWidget(); tr = QtWidgets.QHBoxLayout(trim_row); tr.setContentsMargins(0, 0, 0, 0)
-        tr.addWidget(self.trim_box, 1); tr.addWidget(self.shells_btn)
+        self.usage_btn = QtWidgets.QPushButton("Usage…")
+        self.usage_btn.setToolTip("How much of the occupied space each basis function carries, iteration by iteration: the last "
+                                  "SCF's own record (scf.basisUsage), as a heat map.  Needs a run: a Build alone files none")
+        self.usage_btn.clicked.connect(self._open_usage)
+        tr.addWidget(self.trim_box, 1); tr.addWidget(self.shells_btn); tr.addWidget(self.usage_btn)
         self._trim_row = trim_row
         f.addRow("Trim near-dependent shells", trim_row)
         self.basis_summary = QtWidgets.QLabel(); self.basis_summary.setWordWrap(True)
@@ -503,7 +507,7 @@ class SetupPanel(QtWidgets.QWidget):
         self.grids_table.horizontalHeader().setStretchLastSection(True)
         f.addRow(self.grids_table)
         self.grids_save = QtWidgets.QPushButton("Save these grids into my deck")
-        self.grids_save.setToolTip("the deck keys the raster pilot says restate this run's grids (rasterPilot.restate), merged into "
+        self.grids_save.setToolTip("the deck keys the raster pilot says restate this run's grids (gridPilot.restate), merged into "
                                    "the draft's deck: accuracy 0, so a re-run builds these grids without piloting again (undoable)")
         self.grids_save.clicked.connect(self._save_grids)
         f.addRow(self.grids_save)
@@ -1232,6 +1236,7 @@ class SetupPanel(QtWidgets.QWidget):
         else:
             lines = basisinfo.summary(s)
         self.basis_summary.setText("\n".join(lines + basisinfo.fits(s, record)))
+        self.usage_btn.setEnabled(basisusage.basis_usage(record) is not None)
         rows = basisinfo.element_rows(s, record)
         self.basis_table.setRowCount(len(rows))
         for r, row in enumerate(rows):
@@ -1328,7 +1333,7 @@ class SetupPanel(QtWidgets.QWidget):
         whose = f"run {self._run.summary}" if self._run is not None else "the draft's record"
         if self._run is not None:
             self._copy_to_draft()
-        self._edit({"accuracy": {"representation": {"solid2": {"deck": keys}}}}, f"the grids of {whose} (rasterPilot.restate)")
+        self._edit({"accuracy": {"representation": {"solid2": {"deck": keys}}}}, f"the grids of {whose} (gridPilot.restate)")
 
     def _reproduced(self, s: RunSpec, rec: Optional[dict]) -> Optional[str]:
         """When `s`'s deck restates an earlier run's grids: whether this record built the same ones (None: no such run)."""
@@ -1382,6 +1387,17 @@ class SetupPanel(QtWidgets.QWidget):
         self._shell_dialog = ShellDialog(table, lambda trim: self._deck_edit(
             {"basis": {"trim": trim or None, "autoTrim": None}}), parent=self)
         self._shell_dialog.show()
+
+    def _open_usage(self) -> None:
+        """The pop-out basis-usage heat map of the shown spec's record (its newest run's last SCF)."""
+        s = self._spec()
+        record, source = self._record(s) if s is not None else (None, "")
+        u = basisusage.basis_usage(record)
+        if u is None:
+            return
+        from .usage_dialog import UsageDialog
+        self._usage_dialog = UsageDialog(u, source, parent=self)
+        self._usage_dialog.show()
 
     def _deck_edit(self, patch: dict) -> None:
         """A crystal's stated deck setting (representation.solid2.deck), merge-patched (None drops a key)."""

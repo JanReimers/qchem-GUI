@@ -39,8 +39,10 @@ class McpOverStdio(unittest.TestCase):
                                      {"irrep": "A1", "nFunctions": 19, "lambdaMin": 0.0186, "lambdaMax": 4.7, "cond": 254.6}],
                                      "elements": [{"element": "O", "Z": 8, "atoms": 1, "shells": "3s 2p 1d", "nFunctions": 15},
                                                   {"element": "H", "Z": 1, "atoms": 2, "shells": "2s", "nFunctions": 2}],
-                                     "usage": [{"irrep": "A1", "index": 0, "pop": 2.0}],
-                                     "usageHistory": {"irreps": ["A1"], "every": 1, "iterations": [1], "pop": [[2.0]]}}}}
+                                     "functions": {"A1": [{"index": 0, "l": 0, "sites": [0], "elements": ["O"], "exponents": [5.0]}]}}},
+               "water@t": {"scf": {"basisUsage": {"usage": [{"irrep": "A1", "index": 0, "pop": 2.0}],
+                                                  "usageHistory": {"irreps": ["A1"], "every": 1, "iterations": [1], "pop": [[[2.0]]]}},
+                                   "result": {"converged": True}}}}
         self.bridge = AgentBridge(Toolset(self.draft, BackendRegistry([FakeBackend()]),
                                           draft_record=lambda: (rec, "from this spec's Build (no SCF)")),
                                   on_call=lambda n, a, r: self.calls.append(n), path=self.file,
@@ -96,8 +98,10 @@ class McpOverStdio(unittest.TestCase):
         self.assertEqual(grids["source"], "from this spec's Build (no SCF)")
         basis = json.loads(self.rpc("tools/call", {"name": "get_basis", "arguments": {}})["result"]["content"][0]["text"])
         self.assertIn("condition number 255", basis["summary"])
-        for bulky in ("usage", "usageHistory"):
-            self.assertNotIn(bulky, basis["record"][0], "the bulky per-function populations stay home")
+        for bulky in ("functions", "usage", "usageHistory"):
+            self.assertNotIn(bulky, basis["record"][0], "the bulky per-function labels and populations stay home")
+        self.assertNotIn("basisUsage", json.dumps(basis), "the SCF's usage never reaches the agent raw")
+        self.assertEqual(basis["usage"], "1 functions, 0 carry under 0.001 electrons in the last fill; history over 1 iteration(s)")
         self.assertEqual(basis["elements"][0], {"element": "O", "atoms": 1, "shells": "3s 2p 1d", "functions_per_atom": 15},
                          "the library's basis.elements rows")
 

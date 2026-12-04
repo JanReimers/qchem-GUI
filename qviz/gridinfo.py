@@ -16,6 +16,7 @@ from typing import Optional
 
 from .backends import solid2_deck
 from .backends.solid2 import code_block, mesh_for
+from .scfresults import is_reference
 from .spec import RunSpec
 
 #: A COULOMB FIT HAS NO INTEGRATION GRID (the user, 2026-11-11: "any Coulomb fit (to any fit basis set) has no *integration*
@@ -70,15 +71,20 @@ def planned(spec: RunSpec) -> list[str]:
             f"density Ecut: {ecut:g} Ha (stated)" if ecut else "density Ecut: the library's floor (cutoff factor × the basis's tightest exponent)"]
 
 
+#: a run that only saved a state (the GUI's own save run: stateSave, its timeline and timing) holds no build and no SCF
+_SAVE_ONLY = {"stateSave", "timeline", "timing"}
+
+
 def _runs(record: dict, build: bool) -> list[dict]:
-    """The record's build runs ("<name> build@...") or its SCF run, the last filed: an earlier one is a helper's (a +U
-    crystal's pseudo-atom SCFs file a basis and gates of their own), and nested pilot runs are skipped."""
+    """The record's build runs or its SCF run, picked by the scopes each holds: an SCF run files its `scf` (the facade's
+    header, then each result one level in); a build files what it built (basis, hamiltonian, seedDensity, grids) and no `scf`.
+    The SCF run is the last filed: an earlier one is a helper's (a +U crystal's pseudo-atom SCFs file a basis and gates of
+    their own).  Reference runs (a pilot's or audit's) are skipped, and so is a run that only saved a state."""
     out = []
     for key, run in (record or {}).items():
-        name = key.rsplit("@", 1)[0]
-        if name.startswith("gridAudit") or name.endswith(" state save"):    # a saved state's own run (its HDF5 timing)
+        if not isinstance(run, dict) or is_reference(key, run) or set(run) <= _SAVE_ONLY:
             continue
-        if name.endswith(" build") == build:
+        if ("scf" not in run and "result" not in run) == build:     # a root `result`: an SCF run saved before A1
             out.append(run)
     return out if build else out[-1:]
 
@@ -94,6 +100,12 @@ def _section(record: Optional[dict], name: str) -> dict:
     return {}
 
 
+def grid_pilot(run: dict) -> dict:
+    """A run's grid pilot ({}: none ran): `gridPilot` in every facade, its `sizes` naming the grid it sized (atomRadial | xcMesh
+    | rasters; lane B's B4).  A record saved before B4 named the solid's rasterPilot (still read)."""
+    return run.get("gridPilot") or run.get("rasterPilot") or {}
+
+
 #: the record's sections about grids, by key: a molecule files no "grids" at all
 GRID_SECTIONS = ("hamiltonian", "grids", "seedDensity", "densityMixer")
 
@@ -102,7 +114,7 @@ def basis_elements(record: Optional[dict]) -> list[dict]:
     """The orbital basis's shells per element as the library read them while it built the basis (basis.elements:
     [{element, Z, atoms, shells "3s 2p 1d", nFunctions per atom}]; a crystal's too, the trimmed basis after autoTrim); [] when
     not filed (no build yet)."""
-    for build in (False, True):        # the run that filed them: a Run's own basis section holds only its usage
+    for build in (False, True):        # the run that built the basis filed them (an SCF's usage files under its scf)
         for run in _runs(record, build):
             if (run.get("basis") or {}).get("elements"):
                 return run["basis"]["elements"]
@@ -112,7 +124,19 @@ def basis_elements(record: Optional[dict]) -> list[dict]:
 def fit_bases(record: Optional[dict]) -> list[dict]:
     """The fit bases the Hamiltonian built, as its terms file them ([]: none filed)."""
     h = _section(record, "hamiltonian")
-    return [f for term in ("Hartree", "Vxc_DFT") for f in (h.get(term) or {}).get("fitbasis") or []]
+    own = [f for term in ("Hartree", "Vxc_DFT") for f in (h.get(term) or {}).get("fitbasis") or []]
+    seed = _section(record, "seedHamiltonian")         # the seed's own Hamiltonian (a molecule's: its Hartree on A1_coul)
+    return own + [f | {"role": "seed's " + f.get("role", "fit")} for term in ("Hartree", "Vxc_DFT")
+                  for f in (seed.get(term) or {}).get("fitbasis") or []]
+
+
+def _fit_fact(term: dict, key: str):
+    """A fact a term's fit filed about itself (its densityFit / coulombFit / auxiliaryFit / vxcFitGrid): inside the term's own
+    `fitbasis` row since lane B's B3 (the row opens before the fit builds); a record saved before B3 filed it beside the row."""
+    for row in term.get("fitbasis") or []:
+        if isinstance(row, dict) and key in row:
+            return row[key]
+    return term.get(key)
 
 
 def coulomb_fit_details(record: Optional[dict]) -> list[str]:
@@ -121,13 +145,14 @@ def coulomb_fit_details(record: Optional[dict]) -> list[str]:
     crystal's plane-wave density fit (its G ball on a raster).  None of these is an integration grid."""
     h = _section(record, "hamiltonian")
     hartree = h.get("Hartree") or {}
-    out = []
-    route, aux = hartree.get("coulombFit"), hartree.get("auxiliaryFit")
+    out = [f"Hartree: {hartree['coulombRoute']} (no fit)"] if hartree.get("coulombRoute") and not hartree.get("fitbasis") else []
+    route = _fit_fact(hartree, "coulombFit")
+    aux = _fit_fact(hartree, "auxiliaryFit") or _fit_fact(hartree, "nonlinearMesh")   # the δ points: the fit's own mesh (a radial atom's Hartree mesh)
     if route:
         out.append(f"Hartree ρ fit: {route} functions" + (f" at {_mesh_line('', aux)[2:]}" if aux and "points" in aux else ""))
-    elif hartree.get("fitbasis") and not hartree.get("densityFit"):
+    elif hartree.get("fitbasis") and not _fit_fact(hartree, "densityFit"):
         out.append("Hartree ρ fit: projected by analytic 3-centre Coulomb integrals (no grid)")
-    for what, f in (("Hartree ρ fit", hartree.get("densityFit")), ("seed's ρ fit", _section(record, "seedDensity").get("densityFit"))):
+    for what, f in (("Hartree ρ fit", _fit_fact(hartree, "densityFit")), ("seed's ρ fit", _section(record, "seedDensity").get("densityFit"))):
         if f and "N" in f:
             n = f["N"]
             out.append(f"{what}: its plane waves sampled {f.get('kind', '')} {n[0]}×{n[1]}×{n[2]} = "
@@ -155,7 +180,7 @@ def built(record: Optional[dict]) -> tuple[list[str], list[tuple]]:
     h, g = _section(record, "hamiltonian"), _section(record, "grids")
     hartree, vxc = h.get("Hartree") or {}, h.get("Vxc_DFT") or {}
     q = h.get("nonlinearMesh") or {}
-    for what, m in (("XC mesh", q), ("PP mesh", h.get("ppQuadrature")), ("Vxc fit mesh", vxc.get("auxiliaryFit"))):
+    for what, m in (("XC mesh", q), ("PP mesh", h.get("ppQuadrature")), ("Vxc fit mesh", _fit_fact(vxc, "auxiliaryFit"))):
         if m and "points" in m:                 # each integration mesh's own report (a Coulomb fit has none: see the top)
             lines.append(_mesh_line(what, m))
     xc = next((r for r in fold_rows(vxc) if r.get("site") == "XC mesh" and r.get("ops")), None)
@@ -169,14 +194,14 @@ def built(record: Optional[dict]) -> tuple[list[str], list[tuple]]:
         r, src = g["raster"], g.get("rasterSource")
         xs = (r.get("x", 0), r.get("vlocX", 0), r.get("xcX", 0))
         what = "the ball's own" if not any(xs) else "x(density, V_long, XC) = (" + ", ".join(f"{x:.3g}" if x else "ball" for x in xs) + ")"
-        piloted = any(run.get("rasterPilot") for b in (False, True) for run in _runs(record, b))
+        piloted = any(grid_pilot(run) for b in (False, True) for run in _runs(record, b))
         if src == "pilot" and not piloted:      # a Build stops before the pilot: ε has not sized these yet (GUI item 28)
             lines.append(f"rasters: {what} for now -- ε sizes them in the raster pilot at the start of Run (Build stops before it)")
         else:
             lines.append(f"rasters: {what}" + (f" ({RASTER_SOURCES.get(src, src)})" if src else ""))
     if q.get("kind") and "points" not in q:
         lines.append(f"nonlinear mesh: {q['kind']}")
-    for what, f in (("Vxc fit", vxc.get("vxcFitGrid")), ("mixer's Vxc fit", _section(record, "densityMixer").get("vxcFitGrid"))):
+    for what, f in (("Vxc fit", _fit_fact(vxc, "vxcFitGrid")), ("mixer's Vxc fit", _section(record, "densityMixer").get("vxcFitGrid"))):
         if f and "N" in f:
             n = f["N"]
             lines.append(f"{what}: {f.get('kind', '')} {n[0]}×{n[1]}×{n[2]} = {f.get('points', n[0] * n[1] * n[2]):,} points"
@@ -233,10 +258,10 @@ def conditioning(record: Optional[dict]) -> list[str]:
 
 # -- the grids a run settled, as deck keys, and whether a re-run reproduced them ---------------------------------------
 def restate(record: Optional[dict]) -> tuple[Optional[dict], bool]:
-    """(the deck keys that restate the run's grids, whether the pilot settled) from its rasterPilot section (None: no pilot).
+    """(the deck keys that restate the run's grids, whether the pilot settled) from its gridPilot section (None: no pilot).
     Not settled still restates THIS run's grids, but not grids that met the target."""
     for run in reversed(_runs(record, False) + _runs(record, True)):
-        pilot = run.get("rasterPilot") or {}
+        pilot = grid_pilot(run)
         if pilot.get("restate"):
             return pilot["restate"], bool(pilot.get("settled"))
     return None, False

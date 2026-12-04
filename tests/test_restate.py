@@ -1,4 +1,4 @@
-"""Save these grids into my deck: the raster pilot's rasterPilot.restate goes into the draft's deck (undoable), and a run of a
+"""Save these grids into my deck: the raster pilot's gridPilot.restate goes into the draft's deck (undoable), and a run of a
 deck that restates an earlier run's grids says whether it built the same ones -- by the grids report, never the energy.
 
     .venv/bin/python -m unittest tests.test_restate
@@ -28,7 +28,7 @@ KEYS = {"accuracy": 0, "solid": {"cutoffFactor": 2.0, "tolerances": {"rasterX": 
 GRIDS = {"densityEcut": 20.0, "cutoffFactor": 2.0, "vlocEps": {"value": 1.0000000000000002e-06, "source": "derived",
                                                                "rigorous": 1e-05, "etaRouting": 10.0}}
 PILOTED = {"inline build@1": {"grids": GRIDS, "hamiltonian": {"nonlinearMesh": {"kind": "Uniform", "N": [17, 17, 17]}}},
-           "inline@2": {"rasterPilot": {"settled": True, "restate": KEYS}}}
+           "inline@2": {"gridPilot": {"sizes": "rasters", "settled": True, "restate": KEYS}, "scf": {}}}
 RESTATED = {"inline build@3": {"grids": {**GRIDS, "vlocEps": {"value": 1.0000000000000002e-06, "source": "stated"}},
                                "hamiltonian": {"nonlinearMesh": {"kind": "Uniform", "N": [17, 17, 17]}}},
             "inline@4": {}}
@@ -108,7 +108,7 @@ class TheButton(unittest.TestCase):
         self.assertEqual(draft.spec.accuracy.representation["solid2"]["deck"], {"solid": {"densityEcut": 20.0}})
 
     def test_an_unsettled_pilot_says_so_on_the_button(self):
-        rec = copy.deepcopy(PILOTED); rec["inline@2"]["rasterPilot"]["settled"] = False
+        rec = copy.deepcopy(PILOTED); rec["inline@2"]["gridPilot"]["settled"] = False
         run = Run(crystal(), FakeBackend()); run.result = Result(converged=True, energy_Ha=-7.1, structure=None, record=rec)
         panel = SetupPanel(SpecDraft(crystal()), BackendRegistry([FakeBackend()]))
         panel.show_run(run)

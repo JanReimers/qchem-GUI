@@ -50,6 +50,7 @@ from typing import Optional
 import numpy as np
 
 from .. import states
+from ..scfresults import is_reference
 from ..capability import Capabilities, Capability
 from ..data import ScalarField, SCFCell, SCFRow, VectorField
 from ..spec import RunSpec
@@ -122,7 +123,7 @@ def _gates_run(record: dict) -> Optional[str]:
     own SCF is the last filed: a +U crystal's pseudo-atom SCFs come first, each with its own standard."""
     for key, run in reversed((record or {}).items()):
         std = (run.get("scf") or {}).get("standard")
-        if std and not key.startswith("gridAudit"):
+        if std and not is_reference(key, run):
             on = [f"{label} {std[k]:g}" for k, label in _GATES
                   if isinstance(std.get(k), (int, float))]                              # "off" / absent: not a gate
             return "run: " + ", ".join(on) + f"; at most {std.get('nMaxIter')} iterations"

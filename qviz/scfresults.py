@@ -8,8 +8,16 @@ from __future__ import annotations
 from typing import Optional
 
 
+def is_reference(key: str, run: dict) -> bool:
+    """Whether a run of the record is a REFERENCE another operation started (a grid pilot's or audit's comparison run): it files
+    `reference: {by, parent, at}` at its own root (report::SubRun, lane B, main ff35c4564).  A reader picks runs by the scopes
+    they hold, never by their ID strings; a record saved before SubRun named them "gridAudit reference ..." (still read)."""
+    return "reference" in run or key.startswith("gridAudit")
+
+
 def scf_results(record) -> list[dict]:
-    """Every SCF result in the record, in run sequence (a record of several runs: each run in its filing order)."""
+    """Every SCF result in the record's own runs, in run sequence (a record of several runs: each run in its filing order).  A
+    reference run's SCF (a pilot's or audit's comparison) is not the run's answer: its runs are skipped."""
     out: list[dict] = []
 
     def walk(x):
@@ -21,7 +29,9 @@ def scf_results(record) -> list[dict]:
         elif isinstance(x, list):
             for v in x:
                 walk(v)
-    walk(record or {})
+    for key, run in (record or {}).items():
+        if not (isinstance(run, dict) and is_reference(key, run)):
+            walk(run)
     return out
 
 
