@@ -48,13 +48,14 @@ class RunPicking(unittest.TestCase):
 
 
 class FitRows(unittest.TestCase):
-    """A fit files its own facts inside its fitbasis row (lane B's B3, main ff35c4564): shapes copied from real runs at ff35c4564."""
-    SI = {"si build@1": {"hamiltonian": {"Hartree": {"fitbasis": [{"role": "Hartree ρ fit", "name": "PlaneWaveFit", "nFunctions": 113,
+    """A fit files its own facts inside its fitbasis row (lane B's B3, main ff35c4564): shapes copied from real runs at ff35c4564,
+    with each term under its rule name and its `operator` (the term-name ruling D4, 2026-12-04)."""
+    SI = {"si build@1": {"hamiltonian": {"Vee_Fit": {"operator": "Vee", "fitbasis": [{"role": "Hartree ρ fit", "name": "PlaneWaveFit", "nFunctions": 113,
                                                                    "densityFit": {"kind": "Uniform", "N": [8, 8, 8], "points": 512}}]},
-                                         "Vxc_DFT": {"fitbasis": [{"role": "Vxc fit", "name": "PlaneWaveFit", "nFunctions": 113,
+                                         "Vxc_DFT": {"operator": "Vxc", "fitbasis": [{"role": "Vxc fit", "name": "PlaneWaveFit", "nFunctions": 113,
                                                                    "vxcFitGrid": {"kind": "Uniform", "N": [8, 8, 8], "points": 512}}]}}}}
-    H2O = {"h2o build@1": {"hamiltonian": {"Hartree": {"coulombRoute": "exact four-centre J"}},
-                           "seedHamiltonian": {"Hartree": {"fitbasis": [{"role": "Hartree ρ fit", "name": "A1_coul", "nFunctions": 42,
+    H2O = {"h2o build@1": {"hamiltonian": {"Vee_Exact": {"operator": "Vee", "coulombRoute": "exact four-centre J"}},
+                           "seedHamiltonian": {"Vee_Fit_Dunlap": {"operator": "Vee", "fitbasis": [{"role": "Hartree ρ fit", "name": "A1_coul", "nFunctions": 42,
                                                                          "elements": [{"element": "O", "shells": "7s 3p 3d"},
                                                                                       {"element": "H", "shells": "4s"}]}]}}}}
 
@@ -68,7 +69,14 @@ class FitRows(unittest.TestCase):
         from qviz.spec import RunSpec
         d = molecules.preset_spec("Water (H2O)").to_dict(); d["physics"] |= {"theory": "DFT", "functional": "LDA"}
         self.assertEqual(basisinfo.fits(RunSpec.from_dict(d), self.H2O),
-                         ["seed's Hartree ρ fit: A1_coul, 42 functions (O: 7s 3p 3d; H: 4s)", "Hartree: exact four-centre J (no fit)"])
+                         ["seed's Hartree ρ fit: A1_coul, 42 functions (O: 7s 3p 3d; H: 4s)", "Vee_Exact: exact four-centre J (no fit)"])
+
+    def test_the_coulomb_term_is_found_by_its_operator_and_a_saved_record_by_its_old_key(self):
+        h = self.H2O["h2o build@1"]["hamiltonian"]
+        self.assertEqual(gridinfo.term_section(h, "Vee")[0], "Vee_Exact")
+        self.assertEqual(gridinfo.term_section({"Hartree": {"coulombRoute": "exact four-centre J"}}, "Vee")[0], "Hartree",
+                         "a record saved before D4 (no operator field) is still read")
+        self.assertEqual(gridinfo.term_section({}, "Vee"), ("", {}))
 
 
 if __name__ == "__main__":

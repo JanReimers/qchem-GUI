@@ -102,6 +102,29 @@ def grid_pilot(run: dict) -> dict:
     return run.get("gridPilot") or run.get("rasterPilot") or {}
 
 
+#: a record saved before the term-name ruling (D-REPORT-TREE-REVIEW D4, user 2026-12-04) named the Coulomb term's section
+#: "Hartree" and carried no `operator`; these are the pre-ruling keys, read for saved workspaces only
+_PRE_D4 = {"Vee": "Hartree", "Vxc": "Vxc_DFT"}
+
+
+def term_sections(h: Optional[dict], operator: str) -> list[tuple[str, dict]]:
+    """A Hamiltonian report's term sections for one OPERATOR ("Vee", "Vxc"), as (section name, section).  Each term files under its
+    own rule name (`<Operator>_<Qualifier>[_<Variant>]`, the qualifier naming what distinguishes the formula: Vee_Exact, Vee_Fit, Vee_Fit_Dunlap, Vxc_DFT; user ruling D4, 2026-12-04) with
+    `operator` inside, so a reader finds "the Coulomb term" without branching on the route."""
+    h = h or {}
+    found = [(k, v) for k, v in h.items() if isinstance(v, dict) and v.get("operator") == operator]
+    old = _PRE_D4.get(operator)
+    if not found and old and isinstance(h.get(old), dict):
+        found = [(old, h[old])]
+    return found
+
+
+def term_section(h: Optional[dict], operator: str) -> tuple[str, dict]:
+    """The one term section for \a operator (its name and its facts), or ("", {}) when the Hamiltonian has none."""
+    found = term_sections(h, operator)
+    return found[0] if found else ("", {})
+
+
 #: the record's sections about grids, by key: a molecule files no "grids" at all
 GRID_SECTIONS = ("hamiltonian", "grids", "seedDensity", "densityMixer")
 
@@ -120,10 +143,10 @@ def basis_elements(record: Optional[dict]) -> list[dict]:
 def fit_bases(record: Optional[dict]) -> list[dict]:
     """The fit bases the Hamiltonian built, as its terms file them ([]: none filed)."""
     h = _section(record, "hamiltonian")
-    own = [f for term in ("Hartree", "Vxc_DFT") for f in (h.get(term) or {}).get("fitbasis") or []]
-    seed = _section(record, "seedHamiltonian")         # the seed's own Hamiltonian (a molecule's: its Hartree on A1_coul)
-    return own + [f | {"role": "seed's " + f.get("role", "fit")} for term in ("Hartree", "Vxc_DFT")
-                  for f in (seed.get(term) or {}).get("fitbasis") or []]
+    own = [f for op in ("Vee", "Vxc") for _, t in term_sections(h, op) for f in t.get("fitbasis") or []]
+    seed = _section(record, "seedHamiltonian")         # the seed's own Hamiltonian (a molecule's: its Coulomb term on A1_coul)
+    return own + [f | {"role": "seed's " + f.get("role", "fit")} for op in ("Vee", "Vxc")
+                  for _, t in term_sections(seed, op) for f in t.get("fitbasis") or []]
 
 
 def _fit_fact(term: dict, key: str):
@@ -137,11 +160,11 @@ def _fit_fact(term: dict, key: str):
 
 def coulomb_fit_details(record: Optional[dict]) -> list[str]:
     """The Coulomb fit as its FIT BASIS (for the Basis tab), from the term's own record: the Gaussian (Dunlap) route's
-    analytic 3-centre integrals, the δ points or multipoles a stated mesh route fits on (hamiltonian.Hartree.coulombFit), or a
+    analytic 3-centre integrals, the δ points or multipoles a stated mesh route fits on (the Vee term's coulombFit), or a
     crystal's plane-wave density fit (its G ball on a raster).  None of these is an integration grid."""
     h = _section(record, "hamiltonian")
-    hartree = h.get("Hartree") or {}
-    out = [f"Hartree: {hartree['coulombRoute']} (no fit)"] if hartree.get("coulombRoute") and not hartree.get("fitbasis") else []
+    name, hartree = term_section(h, "Vee")
+    out = [f"{name}: {hartree['coulombRoute']} (no fit)"] if hartree.get("coulombRoute") and not hartree.get("fitbasis") else []
     route = _fit_fact(hartree, "coulombFit")
     aux = _fit_fact(hartree, "auxiliaryFit") or _fit_fact(hartree, "nonlinearMesh")   # the δ points: the fit's own mesh (a radial atom's Hartree mesh)
     if route:
@@ -174,7 +197,7 @@ def built(record: Optional[dict]) -> tuple[list[str], list[tuple]]:
         return [], []
     lines, rows = [], []
     h, g = _section(record, "hamiltonian"), _section(record, "grids")
-    hartree, vxc = h.get("Hartree") or {}, h.get("Vxc_DFT") or {}
+    vxc = term_section(h, "Vxc")[1]
     q = h.get("nonlinearMesh") or {}
     for what, m in (("XC mesh", q), ("PP mesh", h.get("ppQuadrature")), ("Vxc fit mesh", _fit_fact(vxc, "auxiliaryFit"))):
         if m and "points" in m:                 # each integration mesh's own report (a Coulomb fit has none: see the top)
