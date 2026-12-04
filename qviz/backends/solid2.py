@@ -21,7 +21,7 @@ installed, so the back-end strip greys it out instead of the app failing to star
 
 SAVED STATES: every crystal deck carries state.save (a file qviz.states names for the deck), so a finished run -- converged
 or not -- leaves a state a later run can CONTINUE from (solid2_deck.continued: the deck's state.restartFrom, under whatever
-accelerator and gates that spec states).  A molecule saves too (Calculator.save_state after every run, the file qviz.states
+accelerator and gates that spec states).  A molecule saves too (Calculator.run_scf(save_to=...) on every run, the file qviz.states
 names for its native arguments) and continues through the same spec key (restart_from); the library judges the file (an exact
 resume, a warm start naming each difference, or RestartRefused) and the Result's provenance carries what it did
 (restartedFrom).
@@ -553,11 +553,10 @@ class Solid2Backend:
             else:                                     # Prepare, then the SCF: a handle exists while it runs (live snapshots)
                 calc = self._qc.Calculator(**_calculator_args(n), build_only=True)
             live["sample"] = lambda npts, pad, spin: calc.iterate_density(npts, pad, spin)
-            calc.run_scf(step, n["max_iter"])
-        saved = n.get("state_save")
-        if saved:                                     # converged or not: a later run continues from it (the file says which)
-            states.state_dir().mkdir(parents=True, exist_ok=True)
-            calc.save_state(saved)
+            saved = n.get("state_save")
+            if saved:                                 # converged or not: a later run continues from it (the file says which)
+                states.state_dir().mkdir(parents=True, exist_ok=True)
+            calc.run_scf(step, n["max_iter"], save_to=saved or "")   # the save files inside the SCF's run, as rundeck's does
         restarted = calc.restarted_from()
         levels = _levels(calc.levels())
         polarized = any(L["spin"] for L in levels)
@@ -594,11 +593,10 @@ class Solid2Backend:
                 calc, self._prior = kept
             else:
                 calc = _new_atom(self._qc, a)
-            calc.run_scf(step, a["max_iter"])
-        saved = a.get("state_save")
-        if saved:
-            states.state_dir().mkdir(parents=True, exist_ok=True)
-            calc.save_state(saved)
+            saved = a.get("state_save")
+            if saved:
+                states.state_dir().mkdir(parents=True, exist_ok=True)
+            calc.run_scf(step, a["max_iter"], save_to=saved or "")
         restarted = calc.restarted_from()
         levels = _levels(calc.levels())
         polarized = bool(job.spec.physics.spin.polarized)

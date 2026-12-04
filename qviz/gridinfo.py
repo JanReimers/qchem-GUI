@@ -71,18 +71,14 @@ def planned(spec: RunSpec) -> list[str]:
             f"density Ecut: {ecut:g} Ha (stated)" if ecut else "density Ecut: the library's floor (cutoff factor × the basis's tightest exponent)"]
 
 
-#: a run that only saved a state (the GUI's own save run: stateSave, its timeline and timing) holds no build and no SCF
-_SAVE_ONLY = {"stateSave", "timeline", "timing"}
-
-
 def _runs(record: dict, build: bool) -> list[dict]:
     """The record's build runs or its SCF run, picked by the scopes each holds: an SCF run files its `scf` (the facade's
     header, then each result one level in); a build files what it built (basis, hamiltonian, seedDensity, grids) and no `scf`.
     The SCF run is the last filed: an earlier one is a helper's (a +U crystal's pseudo-atom SCFs file a basis and gates of
-    their own).  Reference runs (a pilot's or audit's) are skipped, and so is a run that only saved a state."""
+    their own).  Reference runs (a pilot's or audit's) are skipped; a state save files inside its SCF run (`stateSave`)."""
     out = []
     for key, run in (record or {}).items():
-        if not isinstance(run, dict) or is_reference(key, run) or set(run) <= _SAVE_ONLY:
+        if not isinstance(run, dict) or is_reference(key, run):
             continue
         if ("scf" not in run and "result" not in run) == build:     # a root `result`: an SCF run saved before A1
             out.append(run)

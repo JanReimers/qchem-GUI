@@ -145,6 +145,9 @@ class Solid2EndToEnd(unittest.TestCase):
         self.assertEqual(run.energy, steps[-1].energy, "the run's energy is its last row's")
         self.assertEqual(steps[0].iteration, 1)
         self.assertEqual(len(steps), len(run.scf))
+        rec = run.result.record
+        self.assertFalse([k for k in rec if " state save@" in k], "the save files inside the SCF's run, not as a run of its own")
+        self.assertTrue(any("stateSave" in r and "scf" in r for r in rec.values()), "stateSave sits in the SCF run, as rundeck's does")
         rep = run.report("orbitals")
         self.assertEqual(rep["num_occupied"], 5)
         self.assertGreater(rep["num_orbitals"], 5, "virtuals are listed")
