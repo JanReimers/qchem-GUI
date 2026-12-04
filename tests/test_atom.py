@@ -66,10 +66,20 @@ class TheOptions(unittest.TestCase):
 
     def test_what_the_radial_atom_cannot_run_says_why(self):
         pp = RunSpec.from_dict(atom("O").to_dict() | {"physics": atom("O").to_dict()["physics"] | {"core": "pseudopotential"}})
-        self.assertIn("all-electron", A.why_not(pp))
+        self.assertIn("a pseudo-atom needs a functional with a pseudopotential set", A.why_not(pp), "HF has no set")
         dzvp = RunSpec.from_dict(atom("O").to_dict() | {"accuracy": {"representation": {"basis": "dzvp"}}})
         self.assertIn("not a radial atom basis", A.why_not(dzvp))
         self.assertIsNone(A.why_not(atom("O")))
+
+    def test_a_pseudo_atom_states_the_top_level_pp_set(self):
+        d = atom("O", theory="DFT", functional="LDA").to_dict()
+        d["physics"]["core"] = "pseudopotential"
+        s = RunSpec.from_dict(d)
+        self.assertIsNone(A.why_not(s))
+        o = A.to_options(s)
+        self.assertEqual(o["pp"], "gth-lda-valence", "the top-level set (lane A's Atom options), never atom.pseudopotential")
+        self.assertNotIn("pseudopotential", o["atom"]); self.assertNotIn("valence", o["atom"])
+        self.assertEqual(A.resolved(s)["core"], "pseudopotential gth-lda-valence (valence electrons only)")
 
     def test_another_code_refuses_the_radial_atom_by_name(self):
         s = atom("Ne", theory="DFT", functional="LDA")

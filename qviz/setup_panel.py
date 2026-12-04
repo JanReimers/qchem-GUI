@@ -900,9 +900,9 @@ class SetupPanel(QtWidgets.QWidget):
             self.structure_box.setEnabled(not ro)       # a preset or a material starts a draft, even from an empty one
             for w in (self.method_box, self.pp_check, self.mult_spin):
                 w.setEnabled(not ro and mol)          # a crystal's are fixed by the periodic facade (CRYSTAL_PHYSICS)
-            for w in (self.pp_check, self.mult_spin, self.sym_check, self.angular_box, self.mesh_radial, self.mesh_angular):
+            for w in (self.mult_spin, self.sym_check, self.angular_box, self.mesh_radial, self.mesh_angular):
                 if atom:
-                    w.setEnabled(False)               # the radial atom: all-electron, Hund's configuration, spherical, radial
+                    w.setEnabled(False)               # the radial atom: Hund's configuration, spherical, radial (its pp: the top-level set)
             self.basis_box.setEnabled(not ro and s is not None)
             for w in (self.method_box, self.pp_check):
                 w.setToolTip(CRYSTAL_PHYSICS if crystal else "")

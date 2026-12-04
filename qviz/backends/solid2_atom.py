@@ -2,9 +2,13 @@
 qviz.backends.solid2_atom -- a spec of kind "atom" as the RADIAL atom facade's options (qchem AtomSetup / AtomCalculation).
 
 The library reads the options in the deck's own spelling (schema 2, `deck::FromJson(json, RunOptions&)`): the shared top-level
-keys an atom consumes (spin, model, accuracy, accelerator, seed, xc) and its `atom` block (type, basisPool, N / emin / emax,
+keys an atom consumes (spin, model, accuracy, accelerator, seed, xc, pp) and its `atom` block (type, basisPool, N / emin / emax,
 exponents, configuration).  A key the atom does not take is the LIBRARY's to refuse, in its own words, never the GUI's to
 drop: so the per-code deck block (accuracy.representation.solid2.deck) is merged in as stated.
+
+A PSEUDO-ATOM (physics.core = "pseudopotential") states its set where every kind does, the top-level `pp` (lane A's "Atom
+options", qchem main b77b281ec): the crystal's LDA set for the spec's functional.  Its q is the set's own; the structure's charge
+is the ion's REAL net charge either way.
 
 The radial atom's orbital basis is its `atom.type`: the spec's shared representation.basis names it ("Slater", "Gaussian",
 "BSpline6", ...), the GUI's basis menu offers them for a one-site structure (the user, 2026-11-21: "for a single atom structure the
@@ -19,7 +23,7 @@ from typing import Optional
 
 from ..spec import RunSpec
 from .base import code_block, shared_representation
-from .solid2_deck import LIB_EPS, _merge
+from .solid2_deck import _PP_SET, LIB_EPS, _merge
 
 #: the radial atom's basis families (deck atom.type), the FALLBACK when qchem_py is absent: the menu itself is the library's
 #: answer (qchem_py.basis_offers, qchem::OrbitalBasisOffers), RKB types included with their relativistic note (user ruling Q3).
@@ -44,8 +48,8 @@ def why_not(spec: RunSpec) -> Optional[str]:
         return "the radial atom's models are HF, LDA, PADE and Xalpha"
     if radial_type(spec) not in RADIAL_TYPES:
         return f"{radial_type(spec)!r} is not a radial atom basis ({', '.join(RADIAL_TYPES)})"
-    if ph.core != "all-electron":
-        return "the GUI's radial atom is all-electron (the atom block's pseudopotential is not wired yet)"
+    if ph.core == "pseudopotential" and not (ph.theory == "DFT" and ph.functional in _PP_SET):
+        return f"a pseudo-atom needs a functional with a pseudopotential set ({', '.join(_PP_SET)})"
     if ph.hubbard:
         return "no DFT+U on the radial atom"
     if ph.occupations.smearing != "none":
@@ -66,6 +70,8 @@ def to_options(spec: RunSpec) -> dict:
                "atom": {"type": radial_type(spec)}}
     if ac.epsilon_Ha_per_atom != LIB_EPS:
         o["accuracy"] = ac.epsilon_Ha_per_atom
+    if ph.core == "pseudopotential":
+        o["pp"] = _PP_SET[ph.functional]                 # the top-level set, as a molecule's and a crystal's; q is the set's own
     if sc.get("accelerator") and sc["accelerator"] != "Auto":
         o["accelerator"] = sc["accelerator"]
     if sc.get("seed"):
@@ -85,7 +91,8 @@ def resolved(spec: RunSpec) -> dict:
     a = o.get("atom") or {}
     q = spec.structure.charge
     return {"facade": "the radial atom (spherical; radial bases, blocked by l)",
-            "ion": f"charge {q:+d} ({spec.num_electrons} electrons)" if q else "neutral",
+            "ion": (f"charge {q:+d}" + ("" if o.get("pp") else f" ({spec.num_electrons} electrons)")) if q else "neutral",
+            "core": f"pseudopotential {o['pp']} (valence electrons only)" if o.get("pp") else "all-electron",
             "basis": f"{a.get('type')} radial, pool {a.get('basisPool', 'Medium (default)')}"
                      + (f", N={a['N']}" if a.get("N") else ""),
             "model": o["model"],
