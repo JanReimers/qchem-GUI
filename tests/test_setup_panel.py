@@ -571,6 +571,9 @@ class GridsTab(unittest.TestCase):
                          "a crystal's density fit is a plane-wave fit BASIS (its G ball sampled), reported on the Basis tab")
         mixer_only = {"si@t": {"hamiltonian": {"nonlinearMesh": {"kind": "Becke"}}, "densityMixer": {"vxcFitGrid": fit}}}
         self.assertFalse(any(l.startswith("Vxc fit") for l in gridinfo.built(mixer_only)[0]), "a Becke run's only raster is the mixer's")
+        rec["si@t"]["densityMixer"] = {"densityFit": fit}       # since qchem 94c6d49fe (V-MIXER-GBALL) the mixer files its density fit
+        self.assertEqual([l.split(":")[0] for l in gridinfo.built(rec)[0]], ["Vxc fit", "mixer's ρ fit"],
+                         "densityFit is read first; vxcFitGrid stays the fallback for older reports")
 
     def test_fold_rows_are_found_where_each_builder_filed_them(self):
         from qviz import gridinfo

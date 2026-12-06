@@ -220,7 +220,9 @@ def built(record: Optional[dict]) -> tuple[list[str], list[tuple]]:
             lines.append(f"rasters: {what}" + (f" ({RASTER_SOURCES.get(src, src)})" if src else ""))
     if q.get("kind") and "points" not in q:
         lines.append(f"nonlinear mesh: {q['kind']}")
-    for what, f in (("Vxc fit", _fit_fact(vxc, "vxcFitGrid")), ("mixer's Vxc fit", _section(record, "densityMixer").get("vxcFitGrid"))):
+    mixer = _section(record, "densityMixer")    # the mixer mixes on the density's G-ball fit (lane B V-MIXER-GBALL, qchem 94c6d49fe);
+    mixfit = ("mixer's ρ fit", mixer["densityFit"]) if "densityFit" in mixer else ("mixer's Vxc fit", mixer.get("vxcFitGrid"))  # older runs
+    for what, f in (("Vxc fit", _fit_fact(vxc, "vxcFitGrid")), mixfit):
         if f and "N" in f:
             n = f["N"]
             lines.append(f"{what}: {f.get('kind', '')} {n[0]}×{n[1]}×{n[2]} = {f.get('points', n[0] * n[1] * n[2]):,} points"
