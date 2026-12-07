@@ -369,7 +369,7 @@ class TheTrimIsReported(unittest.TestCase):
     def test_the_trim_says_what_went_and_s_before_and_after_and_the_verdict(self):
         from qviz import gridinfo
         whole = {"lambdaMin": 1.09e-6, "lambdaMinAt": "(0,0,0)", "cond": 9.8e6, "condAt": "(0,0,0)", "floor": 1e-6, "wouldDrop": 0}
-        trim = {"orthoTol": 1e-6, "lambdaMinBefore": -5.13e-8, "lambdaMinAfter": 1.09e-6, "nShellsRemoved": 2,
+        trim = {"orthoTol": 1e-6, "lambdaMinBefore": -5.13e-8, "lambdaMinAfter": 1.09e-6, "nLMultipletsRemoved": 2,
                 "passes": [{"removes": "Ni l=0 {0.06}"}, {"removes": "Ni l=0 {0.167104}"}]}
         lines = gridinfo.conditioning({"nio build@1": {"basisTrim": trim, "basis": {"nFunctions": 98, "conditioning": whole,
                                        "perIrrep": [{"irrep": "(0,0,0)", "nFunctions": 98, "lambdaMin": 1.09e-6, "cond": 9.8e6}]}}})

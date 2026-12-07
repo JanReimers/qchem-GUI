@@ -33,7 +33,13 @@ def element_rows(spec: RunSpec, record: Optional[dict] = None) -> list[tuple[str
     """(element, atoms of it, contracted shells like "3s 2p 1d", functions per atom) per element: the library's own rows
     (basis.elements) from \a record (a Build's or a run's), for a molecule and a crystal alike.  With no record yet there are none
     (summary() says Build fills them): the GUI reads no basis file of its own."""
-    return [(r["element"], r["atoms"], r["shells"], r["nFunctions"]) for r in gridinfo.basis_elements(record)]
+    return [(r["element"], r["atoms"], contractions_of(r), r["nFunctions"]) for r in gridinfo.basis_elements(record)]
+
+
+def contractions_of(row: dict) -> str:
+    """A basis.elements row's contractions per l ("3s 2p 1d").  The library files them as "contractions" since V-NO-SHELL
+    (2026-12-07, "shell" is refused in names); a report banked before that says "shells".  "" when the row has neither."""
+    return row.get("contractions", row.get("shells", "")) or ""
 
 
 def fits(spec: RunSpec, record: Optional[dict]) -> list[str]:
@@ -52,8 +58,8 @@ def fits(spec: RunSpec, record: Optional[dict]) -> list[str]:
 def _fit_shells(row: dict) -> str:
     """A fit basis's shells per element, as it read them from its file while it built: they file inside its own fitbasis row
     (lane B's B3; "" when it files none, e.g. a plane-wave fit)."""
-    els = [e for e in row.get("elements") or [] if isinstance(e, dict) and e.get("shells")]
-    return " (" + "; ".join(f"{e.get('element', '?')}: {e['shells']}" for e in els) + ")" if els else ""
+    els = [e for e in row.get("elements") or [] if isinstance(e, dict) and contractions_of(e)]
+    return " (" + "; ".join(f"{e.get('element', '?')}: {contractions_of(e)}" for e in els) + ")" if els else ""
 
 
 def summary(spec: RunSpec) -> list[str]:

@@ -56,7 +56,7 @@ class FitRows(unittest.TestCase):
                                                                    "vxcFitGrid": {"kind": "Uniform", "N": [8, 8, 8], "points": 512}}]}}}}
     H2O = {"h2o build@1": {"hamiltonian": {"Vee_Exact": {"operator": "Vee", "coulombRoute": "exact four-centre J"}},
                            "seedHamiltonian": {"Vee_Fit_Dunlap": {"operator": "Vee", "fitbasis": [{"role": "Hartree ρ fit", "name": "A1_coul", "nFunctions": 42,
-                                                                         "elements": [{"element": "O", "shells": "7s 3p 3d"},
+                                                                         "elements": [{"element": "O", "contractions": "7s 3p 3d"},
                                                                                       {"element": "H", "shells": "4s"}]}]}}}}
 
     def test_a_plane_wave_fit_reads_its_grid_from_its_row(self):

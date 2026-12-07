@@ -259,7 +259,7 @@ class Toolset:
         raw = [{k: v for k, v in run["basis"].items() if k not in self._BASIS_BULK}
                 for run in (rec or {}).values() if run.get("basis")]
         return {"is_result": True, "licensed": licensed, "source": source, "basis": basisinfo.basis_name(spec),
-                "elements": [{"element": e, "atoms": n, "shells": sh, "functions_per_atom": f}
+                "elements": [{"element": e, "atoms": n, "contractions": sh, "functions_per_atom": f}
                              for e, n, sh, f in basisinfo.element_rows(spec, rec)],
                 "conditioning": cond, "usage": basisusage.summary(basisusage.basis_usage(rec)),
                 "caches": cacheinfo.summary(rec), "record": raw,
