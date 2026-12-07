@@ -25,7 +25,7 @@ from typing import Callable, Optional
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from . import basisinfo, basismenu, basisusage, bse, cacheinfo, geometry, gridinfo, materials, molecules, policyinfo, states, stationarity, symmetry
+from . import basisinfo, basismenu, basisusage, bse, cacheinfo, geometry, gridinfo, materials, molecules, policyinfo, seedinfo, states, stationarity, symmetry
 from .backends import solid2_deck
 from .backends.base import BackendRegistry, code_block, data_structure
 from .backends.solid2 import mesh_for
@@ -379,6 +379,11 @@ class SetupPanel(QtWidgets.QWidget):
                                  "code's own choice, named here")
         self.seed_box.activated.connect(lambda _i: self._edit({"accuracy": {"scf": {"seed": self.seed_box.currentData()}}}, "seed"))
         f.addRow("Starting ρ", self.seed_box)
+        self.seed_taken = QtWidgets.QLabel(); self.seed_taken.setWordWrap(True)
+        self.seed_taken.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
+        self.seed_taken.setToolTip("The density each SCF of this run STARTED from, as the run's record files it (seedinfo): the "
+                                   "seed it built, or the saved state it restored and how")
+        f.addRow("Started from", self.seed_taken); self._seed_form = f
         self.acc_box = QtWidgets.QComboBox(); self.acc_box.addItems(ACCELERATORS)
         self.acc_box.activated.connect(lambda _i: self._edit({"accuracy": {"scf": {"accelerator": self.acc_box.currentText()}}}, "accelerator"))
         f.addRow("Accelerator", self.acc_box)
@@ -922,6 +927,13 @@ class SetupPanel(QtWidgets.QWidget):
         self._refresh_strip()
         self._render_codes()
         self._render_policy(s)
+        self._render_seed(s)
+
+    def _render_seed(self, s: Optional[RunSpec]) -> None:
+        """The seed(s) the shown run took, from its record; hidden before a run has one."""
+        taken = seedinfo.lines(self._record(s)[0] if s is not None else None)
+        self.seed_taken.setText("\n".join(taken))
+        self._seed_form.setRowVisible(self.seed_taken, bool(taken))
 
     def _render_policy(self, s: Optional[RunSpec]) -> None:
         """The policies that acted on the shown run (or the draft's Build / newest run of its spec), from its record."""
@@ -1410,6 +1422,7 @@ class SetupPanel(QtWidgets.QWidget):
             self._render_basis(s)
             self._render_grids(s)
         self._render_policy(s)
+        self._render_seed(s)
 
     def _solid2(self):
         return self.registry.get(_SOLID2) if _SOLID2 in self.registry.names() else None
