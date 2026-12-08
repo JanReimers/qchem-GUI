@@ -1,7 +1,7 @@
 """qviz.basis_shells -- the crystal basis's SHELL WHAT-IF table (the user, 2026-11-11): which shell to switch off when the basis is
 near-singular, judged by what switching it off DOES.
 
-The library answers (qchem_py.BasisShells, deck::MakeBasisShells): it resolves the deck's setup as Build does and builds its UNTRIMMED
+The library answers (qchem_py.BasisContractions, deck::MakeBasisContractions; BasisShells before V-NO-SHELL): it resolves the deck's setup as Build does and builds its UNTRIMMED
 basis once -- the analytic overlap S of every k-block, no grids, no SCF.  Each query is a library run, `basisTrimAnalysis`, and the
 GUI shows ITS RECORD (never a parallel computation): the verdict on the vet stage's own metric (healthy = no AO drops at the floor),
 a row per k, and a row per shell with what toggling it ALONE would do (`lambdaMinToggled`, `condToggled`, `aoDropsToggled`) and its
@@ -39,12 +39,18 @@ def contraction_rows(record: dict) -> list:
     return record["contractions"] if "contractions" in record else record["shells"]
 
 
+def what_if_class(qc):
+    """The library's what-if handle class: BasisContractions since V-NO-SHELL (2026-12-07), BasisShells in a library before it; None
+    when this qchem_py has neither."""
+    return getattr(qc, "BasisContractions", None) or getattr(qc, "BasisShells", None)
+
+
 class ShellTable:
     """One deck's what-if table: the library's handle, and the records its queries file."""
 
     def __init__(self, qc, spec: RunSpec):
         deck = solid2_deck.to_deck(spec)
-        self._h = qc.BasisShells(json.dumps(deck))
+        self._h = what_if_class(qc)(json.dumps(deck))
         self.first = self.query(None)                  # the deck's own trim (stated, or its autoTrim's frozen choice)
         self.shells = contraction_rows(self.first)
         self.deck_kept = list(self.first["deckKept"])

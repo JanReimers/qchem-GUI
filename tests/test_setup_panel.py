@@ -615,11 +615,11 @@ class ShellWhatIf(unittest.TestCase):
 
     def test_the_table_shows_the_trim_autotrims_pick_and_what_toggling_does(self):
         from qviz.backends.solid2 import _import_qchem_py
-        from qviz.basis_shells import ShellDialog, ShellTable, summary, contraction_rows
+        from qviz.basis_shells import ShellDialog, ShellTable, summary, contraction_rows, what_if_class
         from qviz.spec import RunSpec
         qc, why = _import_qchem_py()
-        if qc is None or not hasattr(qc, "BasisShells"):
-            self.skipTest(why or "this qchem_py has no BasisShells")
+        if qc is None or what_if_class(qc) is None:
+            self.skipTest(why or "this qchem_py has no BasisContractions")
         nio = RunSpec.from_dict({"label": "NiO", "structure": {"kind": "crystal",
                                  "lattice_bohr": [[0, 3.94, 3.94], [3.94, 0, 3.94], [3.94, 3.94, 0]],
                                  "sites": [{"element": "Ni", "frac": [0, 0, 0]}, {"element": "O", "frac": [0.5, 0.5, 0.5]}]},
