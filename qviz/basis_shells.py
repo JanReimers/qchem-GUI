@@ -33,6 +33,12 @@ def symbol(Z: int) -> str:
     return _SYMBOLS[Z - 1] if 0 < Z <= len(_SYMBOLS) else f"Z{Z}"
 
 
+def contraction_rows(record: dict) -> list:
+    """The analysis's per-contraction rows: "contractions" since V-NO-SHELL (2026-12-07, "shell" is refused in qchem's names), "shells" in
+    a record from a library before it."""
+    return record["contractions"] if "contractions" in record else record["shells"]
+
+
 class ShellTable:
     """One deck's what-if table: the library's handle, and the records its queries file."""
 
@@ -40,7 +46,7 @@ class ShellTable:
         deck = solid2_deck.to_deck(spec)
         self._h = qc.BasisShells(json.dumps(deck))
         self.first = self.query(None)                  # the deck's own trim (stated, or its autoTrim's frozen choice)
-        self.shells = self.first["shells"]
+        self.shells = contraction_rows(self.first)
         self.deck_kept = list(self.first["deckKept"])
         self.auto_kept = list(self.first["autoTrimKept"])
 
@@ -161,7 +167,7 @@ class ShellDialog(QtWidgets.QDialog):
         self.head.setText(summary(a))
         self.grid.blockSignals(True)
         self.grid.setSortingEnabled(False)          # rows stay put while they are refilled
-        rows = a["shells"]
+        rows = contraction_rows(a)
         top = max(r["participation"] for r in rows) or 1.0
         for i, r in enumerate(rows):
             row = next((j for j in range(self.grid.rowCount()) if self.grid.item(j, 0) and self.grid.item(j, 0).data(QtCore.Qt.UserRole) == i), i)

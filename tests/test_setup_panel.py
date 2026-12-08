@@ -615,7 +615,7 @@ class ShellWhatIf(unittest.TestCase):
 
     def test_the_table_shows_the_trim_autotrims_pick_and_what_toggling_does(self):
         from qviz.backends.solid2 import _import_qchem_py
-        from qviz.basis_shells import ShellDialog, ShellTable, summary
+        from qviz.basis_shells import ShellDialog, ShellTable, summary, contraction_rows
         from qviz.spec import RunSpec
         qc, why = _import_qchem_py()
         if qc is None or not hasattr(qc, "BasisShells"):
@@ -644,7 +644,7 @@ class ShellWhatIf(unittest.TestCase):
         self.assertEqual(sum(dlg.grid.item(r, 5).text() == "✂" for r in range(dlg.grid.rowCount())), len(cut))
         dlg.grid.item(0, 0).setCheckState(QtCore.Qt.Checked if not dlg.kept[0] else QtCore.Qt.Unchecked)   # toggle one shell
         self.assertNotEqual(dlg.kept, t.deck_kept)
-        self.assertEqual(dlg.record["shells"][0]["kept"], dlg.kept[0], "the shown record is the toggled query's")
+        self.assertEqual(contraction_rows(dlg.record)[0]["kept"], dlg.kept[0], "the shown record is the toggled query's")
         dlg.auto_btn.click()
         self.assertEqual(dlg.kept, t.auto_kept)
         dlg.apply_btn.click()
