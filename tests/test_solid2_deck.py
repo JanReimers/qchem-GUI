@@ -612,7 +612,7 @@ class TheBridgeRunsThem(unittest.TestCase):
         self.assertTrue(be.capabilities().can_run(w), "the GUI no longer pre-empts the library")
         with self.assertRaises(Refused) as got:
             be.run(be.translate(w))
-        self.assertIn("periodic (G-space) run", str(got.exception))
+        self.assertIn("only a periodic run has", str(got.exception))
         smeared = RunSpec.from_dict(w.to_dict() | {"accuracy": {"epsilon_Ha_per_atom": 1e-5},
                                                    "physics": w.to_dict()["physics"] | {"occupations": {"smearing": "fermi-dirac", "kT_Ha": 0.01}}})
         smeared = RunSpec.from_dict(smeared.to_dict() | {"accuracy": smeared.to_dict()["accuracy"] | {"scf": {"max_iter": 1}}})
