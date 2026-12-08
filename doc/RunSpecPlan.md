@@ -567,7 +567,7 @@ Per the qchem repo's tracker convention, residual items from these stages go as 
   deck: a materials.json NAME when `structure.source.materials` names an entry whose geometry the spec
   matches (elements, fractional sites, cell volume), else the inline form above; k-mesh and basis
   stated (no ε rule banked for either); spin as `multiplicity` (|Σ moments| + 1) + `siteSpins` (the
-  signs); +U per site with the projector mapped (lowdin -> siteShells); Fermi-Dirac kT; compute_U ->
+  signs); +U per site with the projector mapped (lowdin -> siteLMultiplets); Fermi-Dirac kT; compute_U ->
   a postSCF action; `representation.solid2.deck` deep-merged last.  ε is NOT mapped (the deck's
   defaults stand, and the resolved rows say so).  Golden tests (`tests/test_solid2_deck.py`): specs
   stating the banked bench decks translate to exactly `decks/bench/Si_Gamma_parity.json` and

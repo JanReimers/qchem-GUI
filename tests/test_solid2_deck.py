@@ -86,8 +86,8 @@ class GoldenDecks(unittest.TestCase):
         self.assertEqual((d["spin"], d["multiplicity"]), ("Polarized", 1), "AFM (R6): two channels, zero net moment -> S = 0")
         self.assertEqual(d["spins"], [1, -1, 0, 0])
         self.assertEqual(set(d["solid"]), {"hubbard"}, "only the periodic-only options stay in solid")
-        self.assertEqual(d["solid"]["hubbard"], [{"site": 0, "l": 2, "U_eV": 4.0, "projector": "siteShells"},
-                                                 {"site": 1, "l": 2, "U_eV": 4.0, "projector": "siteShells"}])
+        self.assertEqual(d["solid"]["hubbard"], [{"site": 0, "l": 2, "U_eV": 4.0, "projector": "siteLMultiplets"},
+                                                 {"site": 1, "l": 2, "U_eV": 4.0, "projector": "siteLMultiplets"}])
         self.assertEqual(d["scf"], {"smearingkT": 5e-3, "NMaxIter": 200})
 
     def test_a_geometry_that_is_not_the_named_entry_goes_inline(self):

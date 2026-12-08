@@ -16,7 +16,7 @@ What the deck is told, and what it is left to derive:
   * spin -- unpolarized = nothing written (the deck's UnPolarized, minimal-spin default); polarized = `"spin": "Polarized"`
     (R6: the two-channel run) beside multiplicity |Σ site_moments| + 1 (S only: an AFM cell is 1), and the ordering as `spins`
     (the moments' signs: the deck's decoration is a sublattice sign, the magnitude is the seed's business).
-  * +U -- one manifold per site; projector ortho-atomic | pseudo-atomic | lowdin (CP2K's LOWDIN = the deck's siteShells).
+  * +U -- one manifold per site; projector ortho-atomic | pseudo-atomic | lowdin (CP2K's LOWDIN = the deck's siteLMultiplets).
   * ε -- NOT mapped yet: the deck's own defaults (the anchors' recipe) stand, and the resolved list says so.  The k-mesh
     must be stated (no ε -> k-mesh rule is banked).
   * representation["solid2"]["deck"] -- a partial deck, deep-merged LAST: the stated per-code recipe (a parity recipe's
@@ -39,7 +39,7 @@ from .base import code_block, shared_representation
 #: functional -> the pp set its run reads (pseudopotentials.json).  PADE is the GTH LDA set's OWN fit (lane H, Model::PADE): same set.
 _PP_SET = {"LDA": "gth-lda-valence", "PADE": "gth-lda-valence"}
 _PROJECTOR = {"ortho-atomic": {"orthoAtomic": True}, "pseudo-atomic": {"projector": "pseudoAtomic"},
-              "lowdin": {"projector": "siteShells"}}
+              "lowdin": {"projector": "siteLMultiplets"}}
 _SOLID2_KEYS = {"deck", "threads"}                    # representation["solid2"] keys a crystal reads
 _VOLUME = {"CubicP": lambda l: l["a"] ** 3, "CubicF": lambda l: l["a"] ** 3 / 4, "TetragonalP": lambda l: l["a"] ** 2 * l["c"]}
 
