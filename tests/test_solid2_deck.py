@@ -414,6 +414,17 @@ class TheBridgeRunsThem(unittest.TestCase):
         self.assertIsNone(res.energy_Ha)
         self.assertIn("iteration limit", res.failure)
 
+    def test_a_capped_crystal_still_draws_its_last_attempts_density(self):
+        """As a molecule and an atom (SolidCalculation::LastAttemptDensity; user 2026-12-10: "Users will expect to see something"):
+        rho of the last attempt draws, converged or not.  The band edges are the converged proof's, so an unconverged run has none."""
+        import numpy as np
+        res = solid2().run(solid2().translate(si_inline(max_iter=2)))
+        self.assertFalse(res.converged)
+        self.assertIn("density", res.fields)
+        rho = np.asarray(res.fields["density"].sample(16, 0.0).values)
+        self.assertTrue(np.all(np.isfinite(rho)) and rho.max() > 0.0, "a density, not a zero or NaN placeholder")
+        self.assertNotIn("vbm", res.fields, "the band edges need the converged proof")
+
     def test_a_deck_the_library_refuses_raises_its_text(self):
         be, spec = solid2(), si_inline()
         job = be.translate(spec)

@@ -991,8 +991,8 @@ class MainWindow(QtWidgets.QMainWindow):
     def _field_availability(self, run) -> dict:
         """Each field entry -> None (it can be shown) or why not, for the selected run (the user, 2026-11-12: grey out what cannot
         be shown, with a hover note saying why).  A RUNNING job shows a snapshot (density or spin density); a finished one what its
-        code sampled: a crystal gives density and, polarized, spin density, once converged, and its HOMO / LUMO as the band-edge band
-        density (VBM / CBM; polarized, each spin and up − down too: the user's picks 2026-12-09); deeper crystal levels are not offered."""
+        code sampled: a crystal gives density and, polarized, spin density, converged or not (its last attempt's), and once converged its
+        HOMO / LUMO as the band-edge band density (VBM / CBM; polarized, each spin and up − down too: the user's picks 2026-12-09); deeper crystal levels are not offered."""
         names = list(self.FIELDS)
         if run is None:
             return {n: None for n in names}
@@ -1012,10 +1012,10 @@ class MainWindow(QtWidgets.QMainWindow):
         bands = "vbm" in fields                        # a crystal draws its HOMO / LUMO as the band-edge band density
         for n in names:
             if n == "Electron density":
-                out[n] = None if "density" in fields else f"{run.backend_name} gave no density for this run (a crystal's fields need a converged SCF)"
+                out[n] = None if "density" in fields else f"{run.backend_name} gave no density for this run (no SCF attempt left one)"
             elif n.startswith("Spin density"):
                 out[n] = None if "spin_density" in fields else ("an unpolarized run has no spin density" if not polarized
-                                                                 else f"{run.backend_name} gave no spin density for this run (a crystal's fields need a converged SCF)")
+                                                                 else f"{run.backend_name} gave no spin density for this run (no SCF attempt left one)")
             elif bands:
                 key = self._band_key(n)
                 out[n] = (None if key in fields else

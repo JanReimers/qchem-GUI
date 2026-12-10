@@ -671,16 +671,15 @@ class Solid2Backend:
 
         def scalar(name: str, spin: bool):
             def f(npts: int, pad: float) -> ScalarField:
-                d = sample(npts, False, spin)              # the CONVERGED density, over the cell's bounding box (pad: unused)
+                d = sample(npts, False, spin)              # the LAST ATTEMPT's density, over the cell's bounding box (pad: unused)
                 return ScalarField(name, np.asarray(d["values"]), tuple(d["origin"]), tuple(d["spacing"]), signed=spin)
             return f
-        fields = {}
-        if converged:                                  # a crystal's fields: rho, and m when polarized (the library refuses an unconverged one)
-            fields["density"] = FieldRef("Electron density", False, scalar("Electron density", False))
-            if polarized:
-                fields["spin_density"] = FieldRef("Spin density (ρ↑−ρ↓)", True, scalar("Spin density (ρ↑−ρ↓)", True))
-            if hasattr(run, "band_density"):           # a library with crystal orbitals (SolidCalculation::MakeBandDensity, 2026-12-09)
-                fields.update(_band_fields(lambda: run, struct, polarized))
+        # rho, and m when polarized: the last attempt's, converged or not, as a molecule's ("Users will expect to see something")
+        fields = {"density": FieldRef("Electron density", False, scalar("Electron density", False))}
+        if polarized:
+            fields["spin_density"] = FieldRef("Spin density (ρ↑−ρ↓)", True, scalar("Spin density (ρ↑−ρ↓)", True))
+        if converged and hasattr(run, "band_density"):  # the band edges: the converged proof's (SolidCalculation::MakeBandDensity)
+            fields.update(_band_fields(lambda: run, struct, polarized))
         return Result(converged=converged, energy_Ha=run.total_energy(), failure=run.failure(),
                       structure=struct, scf=steps, fields=fields, polarized=polarized, levels=_crystal_levels(run),
                       resolved=_as_run(job.resolved, record, restarted),
