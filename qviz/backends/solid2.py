@@ -208,6 +208,31 @@ def _levels(raw: list[dict]) -> list[dict]:
     return out
 
 
+#: A crystal's HOMO / LUMO: the band density of its band-edge state (the user's pick, 2026-12-09), keyed by the library's window name.
+BAND_EDGES = {"vbm": "HOMO", "cbm": "LUMO"}
+#: The spin channels of a polarized crystal's band density: key suffix -> (the library's channel, the field's name suffix, signed).
+BAND_CHANNELS = {"up": ("up", " (ρ↑)", False), "down": ("down", " (ρ↓)", False), "moment": ("moment", " (ρ↑−ρ↓)", True)}
+
+
+def _band_fields(source, struct, polarized: bool) -> dict:
+    """A converged crystal's band-edge fields: 'vbm' / 'cbm' (the HOMO / LUMO band density, its degenerate set at the band-edge k
+    summed, each level counted full) and, polarized, 'vbm_up', 'vbm_down', 'vbm_moment' and the CBM's three.  Sampled lazily over
+    the cell's bounding box, as the density is.  `source()` gives what draws them: the live SolidRun, or a reopened run's StateView
+    (the same library choices, from the saved orbitals)."""
+    def band(edge: str, channel: str, name: str, signed: bool):
+        def f(npts: int, pad: float) -> ScalarField:
+            d = source().band_density(edge, *cell_box(struct.lattice, npts), spin=channel)
+            return ScalarField(name, np.asarray(d["values"]), tuple(d["origin"]), tuple(d["spacing"]), signed=signed)
+        return f
+    out = {}
+    for edge, label in BAND_EDGES.items():
+        name = f"{label} band density ({edge.upper()})"
+        out[edge] = FieldRef(name, False, band(edge, "total", name, False))
+        if polarized:
+            for key, (channel, suffix, signed) in BAND_CHANNELS.items():
+                out[f"{edge}_{key}"] = FieldRef(name + suffix, signed, band(edge, channel, name + suffix, signed))
+    return out
+
 def _crystal_levels(run) -> list[dict]:
     """A crystal's levels, or none when it has no converged state to ask (a refused or unconverged-before-any-iteration run)."""
     try:
@@ -502,6 +527,8 @@ class Solid2Backend:
             result.fields = {"density": FieldRef("Electron density", False, crystal("Electron density", False))}
             if result.polarized:
                 result.fields["spin_density"] = FieldRef("Spin density (ρ↑−ρ↓)", True, crystal("Spin density (ρ↑−ρ↓)", True))
+            if result.converged and hasattr(self._qc.StateView, "band_density"):   # its band edges, from the saved orbitals
+                result.fields.update(_band_fields(view, struct, bool(result.polarized)))
             return None
         result.fields = {"density": FieldRef("Electron density", False,
                                              lambda npts, pad: scalar(view().density(npts, pad), "Electron density", False))}
@@ -652,6 +679,8 @@ class Solid2Backend:
             fields["density"] = FieldRef("Electron density", False, scalar("Electron density", False))
             if polarized:
                 fields["spin_density"] = FieldRef("Spin density (ρ↑−ρ↓)", True, scalar("Spin density (ρ↑−ρ↓)", True))
+            if hasattr(run, "band_density"):           # a library with crystal orbitals (SolidCalculation::MakeBandDensity, 2026-12-09)
+                fields.update(_band_fields(lambda: run, struct, polarized))
         return Result(converged=converged, energy_Ha=run.total_energy(), failure=run.failure(),
                       structure=struct, scf=steps, fields=fields, polarized=polarized, levels=_crystal_levels(run),
                       resolved=_as_run(job.resolved, record, restarted),

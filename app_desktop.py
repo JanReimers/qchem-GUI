@@ -741,6 +741,10 @@ class MainWindow(QtWidgets.QMainWindow):
             return run, (rid, "density"), (lambda r=run: r.density(n=80)), struct
         if t.startswith("Spin density"):
             return run, (rid, "spin"), (lambda r=run: r.spin_density(n=80)), struct
+        if run.offers("vbm"):                  # a crystal: its HOMO / LUMO are the band-edge band densities (SolidRun.band_density)
+            key = self._band_key(t)
+            if key is not None and run.offers(key):
+                return run, (rid, "band", key), (lambda r=run, k=key: r.band(k, n=72)), struct
         # orbital field: map HOMO-k / LUMO+k to an ABSOLUTE MO index via num_occupied
         rep = run.report("orbitals")
         nocc = int(rep.get("num_occupied", 1)); ntot = int(rep.get("num_orbitals", nocc))
@@ -987,7 +991,8 @@ class MainWindow(QtWidgets.QMainWindow):
     def _field_availability(self, run) -> dict:
         """Each field entry -> None (it can be shown) or why not, for the selected run (the user, 2026-11-12: grey out what cannot
         be shown, with a hover note saying why).  A RUNNING job shows a snapshot (density or spin density); a finished one what its
-        code sampled: a crystal gives density and, polarized, spin density, once converged, and no orbitals yet."""
+        code sampled: a crystal gives density and, polarized, spin density, once converged, and its HOMO / LUMO as the band-edge band
+        density (VBM / CBM; polarized, each spin and up − down too: the user's picks 2026-12-09); deeper crystal levels are not offered."""
         names = list(self.FIELDS)
         if run is None:
             return {n: None for n in names}
@@ -1004,17 +1009,37 @@ class MainWindow(QtWidgets.QMainWindow):
             return out
         fields = getattr(run.result, "fields", {}) or {}
         orbitals = getattr(run.result, "orbital", None) is not None
+        bands = "vbm" in fields                        # a crystal draws its HOMO / LUMO as the band-edge band density
         for n in names:
             if n == "Electron density":
                 out[n] = None if "density" in fields else f"{run.backend_name} gave no density for this run (a crystal's fields need a converged SCF)"
             elif n.startswith("Spin density"):
                 out[n] = None if "spin_density" in fields else ("an unpolarized run has no spin density" if not polarized
                                                                  else f"{run.backend_name} gave no spin density for this run (a crystal's fields need a converged SCF)")
+            elif bands:
+                key = self._band_key(n)
+                out[n] = (None if key in fields else
+                          "an unpolarized run has one spin channel" if key is not None else
+                          "a crystal's HOMO and LUMO are its band edges (the VBM / CBM band density); deeper bands are not offered yet")
+            elif n in self.BAND_SPIN_FIELDS:
+                out[n] = "spin channels belong to a crystal's band density"
             else:
-                out[n] = None if orbitals else f"{run.backend_name} does not sample orbitals for this run (crystal orbitals are not offered yet)"
+                out[n] = None if orbitals else f"{run.backend_name} does not sample orbitals for this run"
         return out
 
-    FIELDS = ("Electron density", "Spin density (ρ↑−ρ↓)", "HOMO", "HOMO-1", "HOMO-2", "HOMO-3", "LUMO", "LUMO+1", "LUMO+2")
+    FIELDS = ("Electron density", "Spin density (ρ↑−ρ↓)", "HOMO", "HOMO-1", "HOMO-2", "HOMO-3", "LUMO", "LUMO+1", "LUMO+2",
+              "HOMO (ρ↑)", "HOMO (ρ↓)", "HOMO (ρ↑−ρ↓)", "LUMO (ρ↑)", "LUMO (ρ↓)", "LUMO (ρ↑−ρ↓)")
+    #: A polarized crystal's band-edge spin channels (the user's pick, 2026-12-09: total, up, down and up − down).
+    BAND_SPIN_FIELDS = ("HOMO (ρ↑)", "HOMO (ρ↓)", "HOMO (ρ↑−ρ↓)", "LUMO (ρ↑)", "LUMO (ρ↓)", "LUMO (ρ↑−ρ↓)")
+
+    @staticmethod
+    def _band_key(name: str):
+        """A Field-list name's crystal band field: 'HOMO' -> 'vbm', 'LUMO (ρ↑−ρ↓)' -> 'cbm_moment'; None for a deeper level."""
+        edge = {"HOMO": "vbm", "LUMO": "cbm"}.get(name.split(" ")[0])
+        if edge is None:
+            return None
+        suffix = {"": "", "(ρ↑)": "_up", "(ρ↓)": "_down", "(ρ↑−ρ↓)": "_moment"}.get(name[len(name.split(" ")[0]):].strip())
+        return None if suffix is None else edge + suffix
 
     def _sync_field_items(self, run) -> None:
         """The Field list IS what the selected run can show (the user, 2026-11-12: "Just populate the drop down with what you have"):

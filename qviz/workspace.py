@@ -182,6 +182,11 @@ class Run:
         self._require_ready()
         return self._field("spin_density", n, pad) if "spin_density" in self.result.fields else None
 
+    def band(self, key: str, n: int = 64) -> ScalarField:
+        """A crystal's band-edge field ('vbm', 'cbm', or with '_up' / '_down' / '_moment' when polarized): the HOMO / LUMO band
+        density over the cell's bounding box (the back end's BAND_EDGES); raises when the run offers no such field."""
+        return self._field(key, n, 0.0)
+
     def orbital(self, index: int = 0, n: int = 64, pad: float = 5.0) -> ScalarField:
         """Level `index` in report('orbitals') order (0 = lowest)."""
         self._require_ready()

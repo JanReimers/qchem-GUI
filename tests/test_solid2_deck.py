@@ -705,6 +705,22 @@ class ReopenedRunsDraw(unittest.TestCase):
         self.assertAlmostEqual(float(rho.values.sum()) * float(np.prod(rho.spacing)), 32.0, places=4,
                                msg="8 Si x 4 valence electrons in the conventional cube")
 
+    def test_a_reopened_crystal_draws_its_band_edges_as_the_live_run_does(self):
+        # A converged crystal's HOMO / LUMO band densities come back from its saved orbitals (qchem_py.StateView.band_density: the
+        # library's same choices and density maker), equal to the live run's on the same box.
+        import dataclasses
+        import numpy as np
+        be = solid2()
+        res = be.run(be.translate(si_inline()))
+        self.assertTrue(res.converged)
+        self.assertIn("vbm", res.fields)
+        back = dataclasses.replace(res, fields={})
+        self.assertIsNone(be.fields_from_state(si_inline(), back))
+        for edge in ("vbm", "cbm"):
+            live, again = res.fields[edge].sample(16, 0.0), back.fields[edge].sample(16, 0.0)
+            np.testing.assert_allclose(again.values, live.values, rtol=1e-9, atol=1e-12)
+        self.assertNotIn("vbm_moment", back.fields, "an unpolarized crystal has one spin channel")
+
     def test_a_reopened_run_whose_state_is_gone_says_so(self):
         from qviz import project
         from qviz.backends.base import BackendRegistry

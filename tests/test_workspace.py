@@ -196,6 +196,29 @@ class Solid2EndToEnd(unittest.TestCase):
         self.assertAlmostEqual(float(f.values.sum()) * float(np.prod(f.spacing)), 32.0, places=4,
                                msg="every iterate holds the cell's electrons")
 
+    def test_a_crystal_s_homo_and_lumo_are_its_band_edge_band_densities(self):
+        """A converged crystal draws its HOMO / LUMO as the VBM / CBM band density (SolidRun.band_density; the user's pick
+        2026-12-09): the band-edge level's degenerate set summed, each level counted full, so over the conventional cube (four
+        primitive cells) the HOMO's band density holds 4 x sum(weight x 2) of its levels -- Si's VBM is Γ's three-fold p set."""
+        from tests.test_solid2_deck import si_inline
+        import app_desktop
+        run = self.ws().add_run(si_inline(), compute=False)
+        run.compute()
+        self.assertIs(run.status, RunStatus.READY, run.error)
+        self.assertTrue(run.offers("vbm") and run.offers("cbm"), "a converged crystal offers its band edges")
+        self.assertFalse(run.offers("vbm_moment"), "an unpolarized crystal has one spin channel")
+        levels = run.result.levels
+        e_vbm = max(L["e"] for L in levels if L["occ"] > 0)
+        edge = [L for L in levels if abs(L["e"] - e_vbm) <= 1e-4]
+        homo = run.band("vbm", n=32)
+        self.assertEqual(homo.values.shape, (32, 32, 32))
+        self.assertGreaterEqual(float(homo.values.min()), -1e-12, "a band density is a density")
+        self.assertAlmostEqual(float(homo.values.sum()) * float(np.prod(homo.spacing)), 4 * sum(L["weight"] * 2 for L in edge), places=3)
+        self.assertGreater(float(run.band("cbm", n=16).values.max()), 0.0, "an empty band draws: it is counted full")
+        W = app_desktop.MainWindow
+        self.assertEqual([W._band_key(n) for n in ("HOMO", "LUMO", "HOMO (ρ↑−ρ↓)", "LUMO (ρ↓)", "HOMO-1", "LUMO+2")],
+                         ["vbm", "cbm", "vbm_moment", "cbm_down", None, None])
+
     def test_stop_ends_the_scf_at_the_next_iteration(self):
         steps = []
         run = self.ws().add_run(water(accuracy=Accuracy(representation={"basis": "dzvp"})), compute=False)
