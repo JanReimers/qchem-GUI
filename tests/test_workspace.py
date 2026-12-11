@@ -246,6 +246,36 @@ class Solid2EndToEnd(unittest.TestCase):
         self.assertEqual([W._band_key(n) for n in ("HOMO", "LUMO", "HOMO (ρ↑−ρ↓)", "LUMO (ρ↓)", "HOMO-1", "LUMO+2")],
                          ["vbm", "cbm", "vbm_moment", "cbm_down", None, None])
 
+    def test_a_crystal_s_bands_along_its_preset_path(self):
+        """A converged crystal's bands along its family's preset path (SolidRun.bands, SolidCalculation::MakeBands; OpenWork item 3):
+        Si is fcc, so the fcc path; the bands are the converged density's, so at Γ (a run k-point) they are the run's own Γ levels;
+        Si is an insulator, its gap open and its Fermi level at the VBM."""
+        from tests.test_solid2_deck import si_inline
+        from qviz import bandpaths
+        run = self.ws().add_run(si_inline(), compute=False)
+        run.compute()
+        self.assertIs(run.status, RunStatus.READY, run.error)
+        self.assertIsNotNone(run.result.bands, "a converged crystal offers its bands")
+        self.assertEqual(bandpaths.guess(run.result.structure.lattice), "fcc")
+        corners, labels = bandpaths.corners("fcc", run.result.structure.lattice)
+        B = run.result.bands(corners[:3], labels[:3], 2, 8)            # Γ - X - W, two points a segment
+        self.assertEqual(B["k"].shape, (5, 3))
+        self.assertEqual(B["up"].shape, (5, 8))
+        self.assertIsNone(B["down"], "an unpolarized crystal has one channel")
+        self.assertEqual([t for t in B["ticks"]], [(0, "Γ"), (2, "X"), (4, "W")])
+        self.assertTrue(np.all(np.diff(B["distance"]) > 0))
+        gamma = sorted(L["e"] for L in run.result.levels if all(abs(float(x)) < 1e-12 for x in L.get("k", (0, 0, 0))))
+        # a Γ level appears once per degenerate partner in the band list; the band pass is at the CONVERGED density, the levels the
+        # last Fock's: apart by the SCF's own stop
+        for e in gamma[:8]:
+            self.assertLess(min(abs(B["up"][0] - e)), 1e-5, f"the Γ level {e} is a band at Γ")
+        up = B["edges"][0]
+        self.assertTrue(up["gapped"])
+        self.assertLess(up["vbm"], up["cbm"])
+        self.assertEqual(up["e_fermi"], up["vbm"])
+        with self.assertRaises(RuntimeError):                         # the facade's refusal, in its own words
+            run.result.bands([[0, 0, 0], [0.123456789, 0, 0]], [], 2, 4)
+
     def test_stop_ends_the_scf_at_the_next_iteration(self):
         steps = []
         run = self.ws().add_run(water(accuracy=Accuracy(representation={"basis": "dzvp"})), compute=False)

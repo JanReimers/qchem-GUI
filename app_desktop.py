@@ -12,7 +12,8 @@ Default layout (every panel is a dock: move, tab or float it; File > Save Layout
               Codes (each code's resolved settings and native input); the back-end strip and ▶ Run.  Nothing runs
               on its own.  Setup and the Agent are two VIEWS of one SpecDraft (one undo stack, one refusal path).
   * Output -- the selected run's results: Iteration log, SCF graphs (a plot per column of the code's own table),
-              Levels (the orbital list beside the MO diagram), SCF log.
+              Levels (the orbital list beside the MO diagram), Bands (a converged crystal's e_n(k) along a preset path, computed
+              when asked), SCF log.
   * Agent  -- edits the shared draft with the user; its run requests are cards the user clicks.  Until RunSpec Q4
               is ruled it runs the offline planner: no model is called and nothing leaves the machine.
 The back-end strip is option 2.2: every back end that CAN run the spec as stated is enabled, the others are greyed
@@ -41,6 +42,7 @@ from qviz import materials, molecules, states, stationarity
 from qviz.setup_panel import SetupPanel
 from qviz.backends.solid2 import _import_qchem_py
 from qviz.scfview import SCFView, export_column
+from qviz.bandsview import BandsView
 from qviz.agent.bridge import AgentBridge
 from qviz.agent.client import AnthropicClient, OfflinePlanner
 from qviz.agent.consent import ConsentGate, Q4_RULED
@@ -144,6 +146,12 @@ class _FnTask(QtCore.QRunnable):
         super().__init__(); self._fn = fn
     def run(self):
         self._fn()
+
+
+class _BandsBridge(QtCore.QObject):
+    """Carries a band computation's answer from the compute pool back to the GUI thread."""
+    done = QtCore.Signal(object, object)     # (run, bands dict)
+    failed = QtCore.Signal(object, str)      # (run, the library's reason)
 
 
 class MainWindow(QtWidgets.QMainWindow):
@@ -250,6 +258,13 @@ class MainWindow(QtWidgets.QMainWindow):
         levels.addWidget(self.orb_view); levels.addWidget(self.mo_plot)
         levels.setSizes([400, 600])                   # proportional until shown: the list keeps 40% (its hint is ~0)
         self.output.addTab(levels, "Levels")
+        # the band dispersion of a converged crystal (SolidCalculation::MakeBands): computed on the serial pool when asked
+        self.bands_view = BandsView(self)
+        self.bands_view.compute_requested.connect(self._compute_bands)
+        self._bands_bridge = _BandsBridge()
+        self._bands_bridge.done.connect(self.bands_view.show_bands)
+        self._bands_bridge.failed.connect(self.bands_view.show_error)
+        self.output.addTab(self.bands_view, "Bands")
         self.scf_log = QtWidgets.QPlainTextEdit(); self.scf_log.setReadOnly(True)
         self.scf_log.setFont(QtGui.QFont("monospace")); self.scf_log.setMaximumBlockCount(500)
         self.output.addTab(self.scf_log, "SCF log")
@@ -593,6 +608,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if sel is not None and sel.is_ready and self._live_run is None and sel is not self._scf_shown:
             self.scf_view.set_rows(sel.scf); self._scf_shown = sel    # a finished run's trace, on selection
         self._update_orbitals(sel)
+        self.bands_view.set_run(sel)
         if self.setup.viewing_run is not None:        # a run's status / energy moved: its Codes legs re-read
             self.setup.show_run(self.setup.viewing_run if self.setup.viewing_run in ws.runs else None)
         else:
@@ -627,6 +643,15 @@ class MainWindow(QtWidgets.QMainWindow):
         self._pending_field = v.get("field")
         self._pending_camera = v.get("camera")
         self._cam_run = None                          # a new run: its first render frames it (with its own camera, when it has one)
+
+    def _compute_bands(self, run, corners, labels, points, nbands):
+        """The Bands tab's request, on the serial compute pool (the library's caches and run record are process globals)."""
+        def work():
+            try:
+                self._bands_bridge.done.emit(run, run.result.bands(corners, labels, points, nbands))
+            except Exception as e:                   # the facade's refusal (a malformed path, not converged) or a failure, shown in the tab
+                self._bands_bridge.failed.emit(run, str(e))
+        self._pool.start(_FnTask(work))
 
     def _update_orbitals(self, run):
         if run is None or not run.is_ready:

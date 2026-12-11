@@ -679,7 +679,10 @@ class Solid2Backend:
             fields["spin_density"] = FieldRef("Spin density (ρ↑−ρ↓)", True, scalar("Spin density (ρ↑−ρ↓)", True))
         if converged and hasattr(run, "band_density"):  # the band edges: the converged proof's (SolidCalculation::MakeBandDensity)
             fields.update(_band_fields(lambda: run, struct, polarized))
-        return Result(converged=converged, energy_Ha=run.total_energy(), failure=run.failure(),
+        # the band dispersion along a path, at the converged density (SolidCalculation::MakeBands): computed when the Bands tab asks
+        bands = ((lambda corners, labels, points, nbands: run.bands(corners, labels, points, nbands))
+                 if converged and hasattr(run, "bands") else None)
+        return Result(converged=converged, energy_Ha=run.total_energy(), failure=run.failure(), bands=bands,
                       structure=struct, scf=steps, fields=fields, polarized=polarized, levels=_crystal_levels(run),
                       resolved=_as_run(job.resolved, record, restarted),
                       provenance={"code": NAME, "iterations": run.iterations(), "deck": json.loads(run.resolved()),
