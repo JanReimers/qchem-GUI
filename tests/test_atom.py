@@ -10,6 +10,8 @@ import dataclasses
 import os
 import unittest
 
+import numpy as np
+
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6 import QtWidgets                                     # noqa: E402
 
@@ -113,8 +115,24 @@ class BuildRunContinue(unittest.TestCase):
         r = be.run(job, rows.append)
         self.assertEqual([row.iteration for row in rows], [1, 2], "the run streams on the build, capped as stated")
         self.assertEqual([L["label"] for L in r.levels][:2], ["s", "s"])
-        self.assertIsNone(r.orbital, "the radial atom draws no per-orbital 3-D field")
+        self.assertIsNotNone(r.orbital, "a radial atom's level draws in 3-D: phi(|r|) Y_lm (AtomCalculation::MakeOrbitalField)")
+        s = r.orbital(0, 16, 3.0)                        # He 1s: spherical, one sign
+        v = np.asarray(s.values)
+        self.assertEqual(v.shape, (16, 16, 16))
+        self.assertTrue(np.all(v >= -1e-12) or np.all(v <= 1e-12), "an s orbital has one sign")
         self.assertIsNone(be.why_no_snapshot(atom("He")), "an atom's SCF iterate draws live, as a molecule's")
+
+    def test_a_p_level_draws_lobed(self):
+        """B's 2p level draws as its m partner, phi(|r|) Y_1m with the real harmonic: two lobes of opposite sign (the user, 2026-11-14:
+        "Homo lumo would be fed by op(r) as for mol.").  Its spin density stays spherical: the radial model averages the open shell."""
+        be = solid2()
+        r = be.run(be.translate(atom("B", polarized=True)), None)
+        p = [i for i, L in enumerate(r.levels) if L["label"].startswith("p")]
+        self.assertTrue(p, [L["label"] for L in r.levels])
+        v = np.asarray(r.orbital(p[0], 24, 4.0).values)
+        self.assertLess(float(v.min()), 0.0)
+        self.assertGreater(float(v.max()), 0.0)
+        self.assertAlmostEqual(float(v.max()), -float(v.min()), delta=1e-6 * float(v.max()) + 1e-12)   # odd through the nucleus
 
     def test_a_smeared_atom_runs_at_its_stated_kT(self):
         be = solid2()

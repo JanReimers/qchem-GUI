@@ -28,7 +28,7 @@ resume, a warm start naming each difference, or RestartRefused) and the Result's
 
 AN ATOM (structure kind "atom"): the RADIAL atom facade (qchem AtomCalculation: spherical, radial bases, blocked by l), bound as
 `qchem_py.Calculator.atom(Z, charge, options)`; translate(spec) writes its options in the deck's spelling (solid2_atom).  It
-saves and continues as a molecule does, and a live snapshot draws its SCF iterate; it has no per-orbital 3-D field (the library says why).
+saves and continues as a molecule does, and a live snapshot draws its SCF iterate; a level draws as its own m partner, phi(|r|) Y_lm.
 
 BUILD -> RUN: build(job) stops before the SCF (a crystal's deck::Build, a molecule's MoleculeCalculation::Prepare) and keeps
 the calculation; a Run of the same job converges it, so the Basis and Grids tabs read what the run will use.
@@ -232,6 +232,19 @@ def _band_fields(source, struct, polarized: bool) -> dict:
             for key, (channel, suffix, signed) in BAND_CHANNELS.items():
                 out[f"{edge}_{key}"] = FieldRef(name + suffix, signed, band(edge, channel, name + suffix, signed))
     return out
+
+def _atomic_orbital(calc, scalar):
+    """A radial atom's level as a 3-D orbital: its FIRST m partner (an open shell's blocks hold one m each, so that is the level's own),
+    sqrt(4 pi) phi(|r|) Y_lm with the real harmonic (Calculator.atomic_orbital, display only).  None on a library without the door."""
+    if not hasattr(calc, "atomic_orbital"):
+        return None
+
+    def draw(i: int, npts: int, pad: float) -> ScalarField:
+        l, ms = calc.level_partners(i)
+        m = ms[0]
+        return scalar(calc.atomic_orbital(i, m, npts, pad), f"MO #{i} (l={l}, m={m})", True)
+    return draw
+
 
 def _crystal_levels(run) -> list[dict]:
     """A crystal's levels, or none when it has no converged state to ask (a refused or unconverged-before-any-iteration run)."""
@@ -642,7 +655,7 @@ class Solid2Backend:
         record = self._prior | json.loads(self._qc.report())
         return Result(converged=converged, energy_Ha=calc.total_energy() if converged else None, failure=calc.failure(),
                       structure=data_structure(job.spec), scf=steps, levels=levels, polarized=polarized, fields=fields,
-                      orbital=None,           # the radial atom draws no per-orbital 3-D field (its orbitals are radial × Y_lm)
+                      orbital=_atomic_orbital(calc, scalar),   # a level's own m partner: phi(|r|) Y_lm (AtomCalculation::MakeOrbitalField)
                       resolved=_as_run(job.resolved, record, restarted),
                       provenance={"code": NAME, "iterations": calc.iterations(), "restartedFrom": restarted},
                       record=record, state_file=saved if saved and os.path.exists(saved) else None)
