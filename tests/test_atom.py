@@ -114,7 +114,7 @@ class BuildRunContinue(unittest.TestCase):
         self.assertEqual([row.iteration for row in rows], [1, 2], "the run streams on the build, capped as stated")
         self.assertEqual([L["label"] for L in r.levels][:2], ["s", "s"])
         self.assertIsNone(r.orbital, "the radial atom draws no per-orbital 3-D field")
-        self.assertIn("radial atom", be.why_no_snapshot(atom("He")))
+        self.assertIsNone(be.why_no_snapshot(atom("He")), "an atom's SCF iterate draws live, as a molecule's")
 
     def test_a_smeared_atom_runs_at_its_stated_kT(self):
         be = solid2()

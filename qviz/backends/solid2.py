@@ -28,7 +28,7 @@ resume, a warm start naming each difference, or RestartRefused) and the Result's
 
 AN ATOM (structure kind "atom"): the RADIAL atom facade (qchem AtomCalculation: spherical, radial bases, blocked by l), bound as
 `qchem_py.Calculator.atom(Z, charge, options)`; translate(spec) writes its options in the deck's spelling (solid2_atom).  It
-saves and continues as a molecule does; it has no per-orbital 3-D field and no field of its SCF iterate (the library says why).
+saves and continues as a molecule does, and a live snapshot draws its SCF iterate; it has no per-orbital 3-D field (the library says why).
 
 BUILD -> RUN: build(job) stops before the SCF (a crystal's deck::Build, a molecule's MoleculeCalculation::Prepare) and keeps
 the calculation; a Run of the same job converges it, so the Basis and Grids tabs read what the run will use.
@@ -258,9 +258,7 @@ class Solid2Backend:
         """Why a RUNNING job of `spec` cannot hand out its current iterate's density (None: it can)."""
         if self._qc is None:
             return self._why_absent
-        if spec.structure.kind == "atom":
-            return "the radial atom offers no field of its SCF iterate (its density is radial; the converged one draws)"
-        return None   # a molecule's iterate_density, a crystal's field(iterate=True)
+        return None   # a molecule's and an atom's iterate_density, a crystal's field(iterate=True)
 
     def why_no_build(self, spec: RunSpec) -> Optional[str]:
         """Why `build` cannot run for `spec` (None: it can)."""
@@ -570,7 +568,7 @@ class Solid2Backend:
         if "deck" in n:
             return self._run_deck(job, step, steps, live)
         if "atom" in n:
-            return self._run_atom(job, step, steps)
+            return self._run_atom(job, step, steps, live)
 
         self._qc.clear_report()
         kept = self._kept_build(n)
@@ -610,7 +608,7 @@ class Solid2Backend:
                       record=record,                  # the closures above own `calc`
                       state_file=saved if saved and os.path.exists(saved) else None)
 
-    def _run_atom(self, job: Job, step, steps: list[SCFRow]) -> Result:
+    def _run_atom(self, job: Job, step, steps: list[SCFRow], live: dict) -> Result:
         """The radial atom: its Build (kept, or built now), then its SCF, streamed; saved as a molecule's run is."""
         a = job.native["atom"]
         self._qc.clear_report()
@@ -620,6 +618,7 @@ class Solid2Backend:
                 calc, self._prior = kept
             else:
                 calc = _new_atom(self._qc, a)
+            live["sample"] = lambda npts, pad, spin: calc.iterate_density(npts, pad, spin)   # as a molecule's (a live snapshot)
             saved = a.get("state_save")
             if saved:
                 states.state_dir().mkdir(parents=True, exist_ok=True)

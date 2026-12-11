@@ -24,7 +24,7 @@ import numpy as np
 
 from qviz import project
 from qviz.backends import BackendRegistry, FakeBackend, Solid2Backend
-from qviz.spec import Accuracy, RunSpec, molecule
+from qviz.spec import Accuracy, RunSpec, atom, molecule
 from qviz.workspace import RunStatus, Workspace
 
 WATER = ([8, 1, 1], [0, 0, 0, 0, 1.431, 1.107, 0, -1.431, 1.107])
@@ -173,6 +173,33 @@ class Solid2EndToEnd(unittest.TestCase):
         n_snap, n_final = (float(x.values.sum()) * float(np.prod(x.spacing)) for x in (f, final))
         self.assertAlmostEqual(n_snap, n_final, delta=0.02 * n_final,      # a 48^3 grid misses part of the O core either way
                                msg="an iterate holds about the same electrons on this grid as the answer")
+        self.assertGreater(float(np.abs(f.values - final.values).max()), 0.0, "an iterate, not the answer")
+
+    def test_an_atom_s_density_is_sampled_live(self):
+        """The radial atom's SCF iterate draws live, as a molecule's (Calculation::MakeIterateDensity, a pure virtual since
+        2026-12-10): a snapshot asked at iteration 2 arrives at 3, on the converged density's box, and it is an iterate, not the
+        answer."""
+        run = self.ws().add_run(atom("O", polarized=False), compute=False)
+        self.assertIsNone(SOLID2.why_no_snapshot(run.spec))
+        got = []
+
+        def watch(row):
+            if row.iteration == 2:
+                self.assertIsNone(run.snapshot(lambda it, f, err: got.append((it, f, err)), n=48))
+        run.compute(on_step=watch)
+        self.assertIs(run.status, RunStatus.READY, run.error)
+        self.assertEqual(len(got), 1)
+        it, f, err = got[0]
+        self.assertIsNone(err)
+        self.assertEqual(it, 3, "asked at iteration 2: served on the compute thread at the next one")
+        self.assertEqual(f.values.shape, (48, 48, 48))
+        self.assertIn("iteration 3", f.name)
+        self.assertTrue(np.isfinite(f.values).all() and float(f.values.min()) >= -1e-12, "a density is a density")
+        # No electron count on the box: the O atom's early iterates swing charge into a diffuse function and back (measured 2026-12-10,
+        # 6.1 / 8.0 / 7.7 electrons inside the 5-bohr box at iterations 3 / 4 / 5 on 96^3), so a box count is the SCF path, not the
+        # sampler.  The iterate's own N is the library's gate (FacadeMatrix.Cell/Atom_IterateDensityIsSampleable).
+        final = run.density(n=48)
+        self.assertEqual(f.origin, final.origin, "the same box as the converged density")
         self.assertGreater(float(np.abs(f.values - final.values).max()), 0.0, "an iterate, not the answer")
 
     def test_a_crystal_s_density_is_sampled_live(self):
