@@ -20,9 +20,14 @@ A = 10.26
 FCC = np.array([[0, A / 2, A / 2], [A / 2, 0, A / 2], [A / 2, A / 2, 0]])
 
 
-def fake_run(lattice=FCC, bands=True, ready=True):
-    """What the tab reads off a workspace Run: its readiness, its structure and its Result's bands door."""
-    result = SimpleNamespace(bands=(lambda *a: None) if bands else None, structure=SimpleNamespace(lattice=lattice))
+STANDARD = {"corners": [[0, 0, 0], [0.5, 0, 0.5], [0.625, 0.25, 0.625], [0.375, 0.375, 0.75], [0, 0, 0]],
+            "labels": ["Γ", "X", "U", "K", "Γ"], "breaks": [2], "source": "HPKOT cF2, Fd-3m (227)"}
+
+
+def fake_run(lattice=FCC, bands=True, ready=True, standard=False):
+    """What the tab reads off a workspace Run: its readiness, its structure and its Result's bands and band-path doors."""
+    result = SimpleNamespace(bands=(lambda *a: None) if bands else None, structure=SimpleNamespace(lattice=lattice),
+                             band_path=(lambda: STANDARD) if standard else None)
     return SimpleNamespace(is_ready=ready, result=result, summary="Si · solid2")   # Run.structure is a METHOD: the tab reads result.structure
 
 
@@ -48,12 +53,27 @@ class BandsTab(unittest.TestCase):
         v.points.setValue(3); v.nbands.setValue(6)
         v.go.click()
         self.assertEqual(len(asked), 1)
-        r, corners, labels, points, nb = asked[0]
+        r, corners, labels, points, nb, breaks = asked[0]
         self.assertIs(r, run)
         self.assertEqual(labels[:3], ["Γ", "X", "W"])
         self.assertEqual(corners[1], [0.5, 0.0, 0.5])
-        self.assertEqual((points, nb), (3, 6))
+        self.assertEqual((points, nb, breaks), (3, 6, []))
         self.assertFalse(v.go.isEnabled(), "one computation at a time")
+
+    def test_the_standard_path_is_picked_when_the_back_end_gives_one_and_its_jump_rides_along(self):
+        v = BandsView()
+        run = fake_run(standard=True)
+        v.set_run(run)
+        self.assertEqual(v.preset.currentData(), BandsView.STANDARD)
+        asked = []
+        v.compute_requested.connect(lambda *a: asked.append(a))
+        v.go.click()
+        _r, corners, labels, _p, _nb, breaks = asked[0]
+        self.assertEqual(labels, STANDARD["labels"])
+        self.assertEqual(breaks, [2])
+        v2 = BandsView()
+        v2.set_run(fake_run(standard=False))
+        self.assertEqual(v2.preset.currentData(), "fcc", "no standard path: the family preset")
 
     def test_an_answer_draws_with_its_ticks_and_gap(self):
         v = BandsView()

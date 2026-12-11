@@ -3,8 +3,9 @@ qviz.bandsview -- the Output panel's "Bands" tab: e_n(k) − E_F along a k-path 
 2026-12-11, SolidCalculation::MakeBands through SolidRun.bands).
 
 The bands cost a Hamiltonian build on a path basis and one diagonalisation per k, so they are computed when the user presses
-"Compute", never on selection.  The path is a preset for the cell's family (qviz.bandpaths: fcc, bcc, simple cubic, hexagonal); a cell
-outside them gets none, and the panel says so.  Energies are drawn in eV against the run's own Fermi level (a gapped channel's VBM),
+"Compute", never on selection.  The path is the crystal's STANDARD one when the back end gives it (SOLID²: Hinuma et al.'s HPKOT
+convention on spglib, every crystal, jumps included), else a preset for the cell's family (qviz.bandpaths: fcc, bcc, simple cubic,
+hexagonal), which a cell outside them does not get.  Energies are drawn in eV against the run's own Fermi level (a gapped channel's VBM),
 spin up solid and spin down dashed, with a vertical line and a label at each corner.
 """
 from __future__ import annotations
@@ -19,15 +20,17 @@ HARTREE_EV = 27.211386245988
 
 
 class BandsView(QtWidgets.QWidget):
-    """The tab.  `set_run(run)` shows what a run can do; `compute_requested(run, corners, labels, points, bands)` asks the app to run
-    the (slow) library call off the GUI thread; `show_bands(run, bands)` / `show_error(run, text)` draw its answer."""
+    """The tab.  `set_run(run)` shows what a run can do; `compute_requested(run, corners, labels, points, bands, breaks)` asks the app to
+    run the (slow) library call off the GUI thread; `show_bands(run, bands)` / `show_error(run, text)` draw its answer."""
 
-    compute_requested = QtCore.Signal(object, object, object, int, int)
+    compute_requested = QtCore.Signal(object, object, object, int, int, object)
+    STANDARD = "standard"   #: the preset box's first entry: the crystal's standard (HPKOT) path, from the back end
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self._run = None
         self.preset = QtWidgets.QComboBox()
+        self.preset.addItem("standard path (HPKOT, from the space group)", self.STANDARD)
         for fam in bandpaths.FAMILIES:
             self.preset.addItem(bandpaths.NAMES[fam], fam)
         self.points = QtWidgets.QSpinBox(); self.points.setRange(1, 200); self.points.setValue(20)
@@ -61,13 +64,20 @@ class BandsView(QtWidgets.QWidget):
         self.go.setEnabled(ok)
         self.preset.setEnabled(ok)
         if ok:
+            standard = getattr(run.result, "band_path", None) is not None
+            self.preset.model().item(0).setEnabled(standard)
             fam = bandpaths.guess(run.result.structure.lattice)
-            if fam is not None:
-                self.preset.setCurrentIndex(bandpaths.FAMILIES.index(fam))
+            if standard:
+                self.preset.setCurrentIndex(0)
+                self.note.setText("The crystal's standard path (Hinuma et al.'s HPKOT convention, from its space group) is picked; "
+                                  "the family presets are offered beside it.")
+            elif fam is not None:
+                self.preset.setCurrentIndex(1 + bandpaths.FAMILIES.index(fam))
                 self.note.setText(f"The cell is {fam}: the preset path is picked for it.")
             else:
-                self.note.setText("The cell is none of fcc, bcc, simple cubic or hexagonal: a preset path is a guess here "
-                                  "(the library refuses a corner that is not a simple fraction of this cell's reciprocal vectors).")
+                self.preset.setCurrentIndex(1)
+                self.note.setText("The cell is none of fcc, bcc, simple cubic or hexagonal and the back end gives no standard path: "
+                                  "a preset path is a guess here.")
         else:
             self.note.setText(why)
 
@@ -87,13 +97,21 @@ class BandsView(QtWidgets.QWidget):
         if run is None:
             return
         fam = self.preset.currentData()
+        breaks: list[int] = []
         try:
-            corners, labels = bandpaths.corners(fam, run.result.structure.lattice)
-        except ValueError as e:
+            if fam == self.STANDARD:
+                p = run.result.band_path()
+                corners, labels, breaks = p["corners"], p["labels"], list(p["breaks"])
+                self._source = p.get("source", "")
+            else:
+                corners, labels = bandpaths.corners(fam, run.result.structure.lattice)
+                self._source = bandpaths.NAMES[fam]
+        except (ValueError, RuntimeError) as e:
             self.show_error(run, str(e)); return
         self.go.setEnabled(False)
-        self.note.setText(f"Computing {(len(corners) - 1) * self.points.value() + 1} k-points ...")
-        self.compute_requested.emit(run, corners, labels, self.points.value(), self.nbands.value())
+        n = 1 + (len(corners) - 1 - len(set(breaks))) * self.points.value() + len(set(breaks))
+        self.note.setText(f"Computing {n} k-points ...")
+        self.compute_requested.emit(run, corners, labels, self.points.value(), self.nbands.value(), breaks)
 
     # -- the answer -------------------------------------------------------------
     def show_error(self, run, text: str) -> None:
@@ -124,7 +142,7 @@ class BandsView(QtWidgets.QWidget):
         p.addItem(pg.InfiniteLine(pos=0.0, angle=0, pen=pg.mkPen("#7CFC00", width=1, style=QtCore.Qt.DotLine)))
         p.getAxis("bottom").setTicks([ticks])
         p.setXRange(float(x[0]), float(x[-1]), padding=0)
-        p.setTitle(f"Bands — {run.summary}")
+        p.setTitle(f"Bands — {run.summary}" + (f" — {self._source}" if getattr(self, "_source", "") else ""))
         self.note.setText(_edges_line(up_edges, down_edges if down is not None else None))
 
 

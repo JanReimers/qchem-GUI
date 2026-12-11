@@ -273,8 +273,17 @@ class Solid2EndToEnd(unittest.TestCase):
         self.assertTrue(up["gapped"])
         self.assertLess(up["vbm"], up["cbm"])
         self.assertEqual(up["e_fermi"], up["vbm"])
-        with self.assertRaises(RuntimeError):                         # the facade's refusal, in its own words
-            run.result.bands([[0, 0, 0], [0.123456789, 0, 0]], [], 2, 4)
+        with self.assertRaises((ValueError, RuntimeError)):           # refused (the binding checks a break before the facade does)
+            run.result.bands([[0, 0, 0], [0.5, 0, 0]], [], 2, 4, [1])    # a break past the last corner
+        # THE STANDARD PATH (HPKOT on spglib): Si is cF2, Γ-X-U|K-Γ-L-W-X, its jump one tick "U|K" with no arc length across it
+        p = run.result.band_path()
+        self.assertIn("cF2", p["source"])
+        self.assertEqual(p["labels"], ["Γ", "X", "U", "K", "Γ", "L", "W", "X"])
+        self.assertEqual(p["breaks"], [2])
+        S = run.result.bands(p["corners"], p["labels"], 2, 6, p["breaks"])
+        self.assertEqual([t[1] for t in S["ticks"]], ["Γ", "X", "U|K", "Γ", "L", "W", "X"])
+        u = S["ticks"][2][0]
+        self.assertEqual(S["distance"][u + 1], S["distance"][u], "no arc length across the jump")
 
     def test_stop_ends_the_scf_at_the_next_iteration(self):
         steps = []

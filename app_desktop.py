@@ -644,11 +644,11 @@ class MainWindow(QtWidgets.QMainWindow):
         self._pending_camera = v.get("camera")
         self._cam_run = None                          # a new run: its first render frames it (with its own camera, when it has one)
 
-    def _compute_bands(self, run, corners, labels, points, nbands):
+    def _compute_bands(self, run, corners, labels, points, nbands, breaks):
         """The Bands tab's request, on the serial compute pool (the library's caches and run record are process globals)."""
         def work():
             try:
-                self._bands_bridge.done.emit(run, run.result.bands(corners, labels, points, nbands))
+                self._bands_bridge.done.emit(run, run.result.bands(corners, labels, points, nbands, breaks))
             except Exception as e:                   # the facade's refusal (a malformed path, not converged) or a failure, shown in the tab
                 self._bands_bridge.failed.emit(run, str(e))
         self._pool.start(_FnTask(work))

@@ -693,9 +693,10 @@ class Solid2Backend:
         if converged and hasattr(run, "band_density"):  # the band edges: the converged proof's (SolidCalculation::MakeBandDensity)
             fields.update(_band_fields(lambda: run, struct, polarized))
         # the band dispersion along a path, at the converged density (SolidCalculation::MakeBands): computed when the Bands tab asks
-        bands = ((lambda corners, labels, points, nbands: run.bands(corners, labels, points, nbands))
+        bands = ((lambda corners, labels, points, nbands, breaks=(): run.bands(corners, labels, points, nbands, list(breaks)))
                  if converged and hasattr(run, "bands") else None)
-        return Result(converged=converged, energy_Ha=run.total_energy(), failure=run.failure(), bands=bands,
+        band_path = run.standard_band_path if hasattr(run, "standard_band_path") else None   # HPKOT on spglib: no SCF needed
+        return Result(converged=converged, energy_Ha=run.total_energy(), failure=run.failure(), bands=bands, band_path=band_path,
                       structure=struct, scf=steps, fields=fields, polarized=polarized, levels=_crystal_levels(run),
                       resolved=_as_run(job.resolved, record, restarted),
                       provenance={"code": NAME, "iterations": run.iterations(), "deck": json.loads(run.resolved()),

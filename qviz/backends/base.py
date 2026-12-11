@@ -77,9 +77,12 @@ class Result:
     record: dict = field(default_factory=dict)   # the code's own run record (SOLID²: report::GlobalReport -- grids, basis, scf)
     state_file: Optional[str] = None      # the saved SCF state a later run can CONTINUE from (qviz.states); None: none saved
     #: e_n(k) along a k-path at the converged density, no SCF (SOLID²'s SolidRun.bands): (corners, labels, points_per_segment,
-    #: num_bands) -> {'k', 'distance', 'up', 'down' | None, 'ticks', 'edges'}.  None: this run cannot (not a converged crystal, or a
+    #: num_bands, breaks=[]) -> {'k', 'distance', 'up', 'down' | None, 'ticks', 'edges'}.  None: this run cannot (not a converged crystal, or a
     #: back end that computes no bands).  Slow (a Hamiltonian build): call it off the GUI thread.
-    bands: Optional[Callable[[list, list, int, int], dict]] = None
+    bands: Optional[Callable[..., dict]] = None
+    #: The crystal's STANDARD band path (SOLID²'s SolidRun.standard_band_path: Hinuma et al.'s HPKOT on spglib): () -> {'corners', 'labels',
+    #: 'breaks', 'source'}, bands()'s arguments.  None when the back end has none.
+    band_path: Optional[Callable[[], dict]] = None
 
     @property
     def num_occupied(self) -> int:
