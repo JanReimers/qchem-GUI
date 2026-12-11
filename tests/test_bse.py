@@ -74,6 +74,23 @@ D    1   1.00
 
 """
 
+#: def2-SVP's SHAPE in the Exchange's layout: H and O (cc-pVDZ's blocks above), an Fe block, then Fe's ECP section (values not def2's:
+#: the importer reads an ECP's layout only, and leaves its element out).
+DEF2_SHAPED = CC_HO + """FE     0
+S    1   1.00
+      0.4000000D-01          1.0000000
+****
+
+FE     0
+FE-ECP     1     10
+p-ul potential
+  1
+2      1.0000000              0.0000000
+s-ul potential
+  1
+2      4.4166000             89.5001980
+"""
+
 META = {
     "cc-pvdz": {"display_name": "cc-pVDZ", "description": "cc-pVDZ", "role": "orbital", "family": "dunning",
                 "function_types": ["gto", "gto_spherical"], "latest_version": "1",
@@ -101,6 +118,8 @@ class BSE(unittest.TestCase):
                 return json.dumps(META).encode()
             if "/basis/cc-pvdz/format/gaussian94/" in url:
                 return CC_HO.encode()
+            if "/basis/def2-svp/format/gaussian94/" in url:
+                return DEF2_SHAPED.encode()
             if "/references/" in url:
                 return b"pritchard2019a\n    A New Basis Set Exchange\n"
             raise AssertionError(f"unexpected fetch {url}")
@@ -109,10 +128,11 @@ class BSE(unittest.TestCase):
     def tearDown(self):
         bse.BASES_DIR, bse.fetch, bse._metadata = self._saved
 
-    def test_the_picker_offers_orbital_sets_that_cover_the_structure_and_no_ecp_set(self):
+    def test_the_picker_offers_orbital_sets_that_cover_the_structure_an_ecp_set_marked(self):
         got = [c["key"] for c in bse.candidates({1, 8})]
-        self.assertEqual(got, ["cc-pvdz"], "def2-SVP carries ECPs, the RI fit is not an orbital set, H-only misses O")
-        self.assertEqual([c["key"] for c in bse.candidates({1})], ["cc-pvdz", "h-only"])
+        self.assertEqual(got, ["cc-pvdz", "def2-svp"], "the RI fit is not an orbital set, H-only misses O")
+        self.assertEqual([c["ecp"] for c in bse.candidates({1, 8})], [False, True], "def2-SVP is marked: it carries ECPs")
+        self.assertEqual([c["key"] for c in bse.candidates({1})], ["cc-pvdz", "def2-svp", "h-only"])
         self.assertEqual([c["key"] for c in bse.candidates({1}, "hydrogen")], ["h-only"])
         self.assertTrue(bse.candidates({1, 8})[0]["spherical"])
 
@@ -141,9 +161,19 @@ class BSE(unittest.TestCase):
         self.assertTrue(any("spherical" in n for n in bse.notes(side)))
 
     @unittest.skipUnless(QC is not None, WHY or "")
-    def test_an_ecp_set_and_an_unknown_one_are_refused_before_any_download(self):
-        with self.assertRaisesRegex(bse.BSEError, "effective core potentials"):
-            bse.download("def2-svp", QC)
+    def test_an_ecp_set_imports_its_other_elements_and_says_which_it_left_out(self):
+        """def2-SVP on water (OpenWork BSE remainder, lane G 2026-12-11): the import leaves out the element it pairs with an ECP (Fe
+        here) and keeps H and O; the picker then says whether THIS structure lost an element."""
+        side = bse.download("def2-svp", QC)
+        self.assertEqual(side["elements"], ["H", "O"])
+        self.assertEqual(side["ecp_omitted"], ["FE"])
+        self.assertTrue(any("left out" in n for n in bse.notes(side)), bse.notes(side))
+        self.assertIn("ECP-OMITTED FE", pathlib.Path(side["path"]).read_text())
+        self.assertEqual(bse.missing_after_import(side, {1, 8}), [], "water loses nothing")
+        self.assertEqual(bse.missing_after_import(side, {1, 26}), ["Fe"], "an iron hydride would")
+
+    @unittest.skipUnless(QC is not None, WHY or "")
+    def test_an_unknown_set_is_refused_before_any_download(self):
         with self.assertRaisesRegex(bse.BSEError, "not in the Basis Set Exchange catalogue"):
             bse.download("nonesuch", QC)
         self.assertFalse(any("/basis/" in u for u in self.urls))

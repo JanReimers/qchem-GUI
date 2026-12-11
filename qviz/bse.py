@@ -3,12 +3,12 @@
 The Exchange's public REST API lists every set (/api/metadata/) and serves each in Gaussian94 layout
 (/api/basis/<name>/format/gaussian94/) with its citations (/api/references/<name>/format/txt/).  A download is UNTRUSTED
 data: it lands in its own fresh directory, is read as text only, and is TRANSLATED by the library
-(qchem_py.import_basis -> BasisSet::Gaussian::ImportGaussian94), which refuses what it cannot represent (an ECP block, a
-scaled shell) by name.  Nothing in it is executed, and nothing in it chooses a path.
+(qchem_py.import_basis -> BasisSet::Gaussian::ImportGaussian94), which leaves out each element the set pairs with an ECP and
+refuses what it cannot represent (a scaled shell) by name.  Nothing in it is executed, and nothing in it chooses a path.
 
 The translated file is saved under the per-user folder (~/.solid2/bases/<name>.v<version>.bsd, the ~/.solid2 ruling), with a
 sidecar <same>.json holding the set's name, version, function types, source URL, fetch date and citations, so a run stays
-reproducible offline and says where its basis came from.  ECP sets are not offered (there is no ECP route yet).
+reproducible offline and says where its basis came from.  An ECP set is offered: its ECP-paired elements are left out on import.
 """
 from __future__ import annotations
 
@@ -86,12 +86,14 @@ def _elements(v: dict) -> set[int]:
 
 
 def candidates(Zs: set[int], text: str = "") -> list[dict]:
-    """The orbital sets whose latest version covers every Z in `Zs`, ECP sets left out (no ECP route), matching `text`
-    (name or description, any case): [{key, name, description, version, family, spherical}], by name."""
+    """The orbital sets whose latest version covers every Z in `Zs`, matching `text` (name or description, any case):
+    [{key, name, description, version, family, spherical, ecp}], by name.  A set with ECPs (`ecp`) is offered: the catalogue does not
+    say WHICH of its elements carry one, and the import leaves exactly those out (def2-SVP: Rb onward), so `missing_after_import`
+    says after the download whether this structure lost an element."""
     out = []
     needle = text.strip().lower()
     for key, m in metadata().items():
-        if m.get("role") != "orbital" or "scalar_ecp" in m.get("function_types", []):
+        if m.get("role") != "orbital":
             continue
         v = m.get("versions", {}).get(m.get("latest_version", ""), {})
         if not Zs <= _elements(v):
@@ -101,7 +103,8 @@ def candidates(Zs: set[int], text: str = "") -> list[dict]:
             continue
         out.append({"key": key, "name": m.get("display_name", key), "description": m.get("description", ""),
                     "version": m.get("latest_version", ""), "family": m.get("family", ""),
-                    "spherical": "gto_spherical" in m.get("function_types", [])})
+                    "spherical": "gto_spherical" in m.get("function_types", []),
+                    "ecp": "scalar_ecp" in m.get("function_types", [])})
     return sorted(out, key=lambda c: c["name"].lower())
 
 
@@ -134,8 +137,8 @@ def download(key: str, qc=None) -> dict:
         raise BSEError(f"'{key}' is not in the Basis Set Exchange catalogue")
     if m.get("role") != "orbital":
         raise BSEError(f"'{key}' is a {m.get('role')} set, not an orbital basis")
-    if "scalar_ecp" in m.get("function_types", []):
-        raise BSEError(f"'{key}' carries effective core potentials: the library has no ECP route yet")
+    # A set with ECPs is NOT refused whole: the library's importer leaves out each element the set pairs with an ECP and imports the
+    # rest (def2-SVP: water imports, Rb onward is left out), saying which in its notes and ecpOmitted.
     version = m.get("latest_version", "")
     if qc is None:
         from .backends.solid2 import _import_qchem_py
@@ -168,12 +171,20 @@ def download(key: str, qc=None) -> dict:
         tmp.write_text(got["bsd"])
         os.replace(tmp, target / f"{stem}.bsd")                      # same filesystem: atomic
         side = {"key": key, "name": m.get("display_name", key), "version": version, "file": f"{stem}.bsd",
-                "elements": got["elements"], "maxL": got["maxL"], "notes": got["notes"],
+                "elements": got["elements"], "maxL": got["maxL"], "notes": got["notes"], "ecp_omitted": got.get("ecpOmitted", []),
                 "function_types": m.get("function_types", []), "source": url, "fetched": today, "citations": citations}
         (target / f"{stem}.json").write_text(json.dumps(side, indent=1))
         return side | {"path": str(target / f"{stem}.bsd")}
     finally:
         shutil.rmtree(incoming, ignore_errors=True)
+
+
+def missing_after_import(side: dict, Zs: set[int]) -> list[str]:
+    """The structure's elements (by Z) a downloaded set left out because it pairs them with an ECP (its sidecar's `ecp_omitted`),
+    as symbols: a run on them is refused by the library's BasisCoverage, naming the ECP."""
+    from .molecules import symbol
+    left = {e.upper() for e in side.get("ecp_omitted", [])}
+    return sorted(s for s in (symbol(z) for z in Zs) if s.upper() in left)
 
 
 def fit_gaps(spec: RunSpec) -> list[str]:

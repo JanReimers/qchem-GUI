@@ -1,6 +1,6 @@
 """qviz.bse_dialog -- pick an orbital basis from the Basis Set Exchange for the draft's elements and download it (qviz.bse).
 
-Lists the Exchange's orbital sets that cover every element of the structure (ECP sets left out: no ECP route), filtered by
+Lists the Exchange's orbital sets that cover every element of the structure (an ECP set too: its ECP-paired elements are left out on import), filtered by
 a search box.  Download fetches and translates on the panel's serial library thread (`serial`), so the window stays
 responsive and the library's import never overlaps a run; the finished set is announced through `downloaded`.
 """
@@ -53,8 +53,10 @@ class BSEDialog(QtWidgets.QDialog):
         have = {(s["key"], s["version"]) for s in bse.installed()}
         self.list.clear()
         for c in self._cands:
-            self.list.addItem(f"{c['name']}   (v{c['version']}, {c['family']})" + ("   ✓ downloaded" if (c["key"], c["version"]) in have else ""))
-        self.status.setText(f"{len(self._cands)} orbital sets cover every element here (ECP sets are not offered: no ECP route yet)")
+            self.list.addItem(f"{c['name']}   (v{c['version']}, {c['family']})" + ("   ECP" if c.get("ecp") else "")
+                              + ("   ✓ downloaded" if (c["key"], c["version"]) in have else ""))
+        self.status.setText(f"{len(self._cands)} orbital sets cover every element here (a set marked ECP leaves out the elements it "
+                            "pairs with an effective core potential: the library has no ECP route yet)")
         self.download_btn.setEnabled(bool(self._cands))
         if self._cands:
             self.list.setCurrentRow(0)
@@ -84,6 +86,9 @@ class BSEDialog(QtWidgets.QDialog):
         self.download_btn.setEnabled(True)
         if isinstance(got, Exception):
             self.status.setText(f"not downloaded: {got}"); return
-        self.status.setText(f"saved {got['name']} v{got['version']} → {got['path']}")
+        lost = bse.missing_after_import(got, self.Zs)
+        self.status.setText(f"saved {got['name']} v{got['version']} → {got['path']}"
+                            + (f"  ⚠ it left out {', '.join(lost)} (paired with an effective core potential, which the library cannot "
+                               "apply yet): a run on this structure will be refused" if lost else ""))
         self._fill()
         self.downloaded.emit(got)
