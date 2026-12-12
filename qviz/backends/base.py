@@ -36,6 +36,10 @@ class Job:
     #: LIVE SNAPSHOT requests, served by the back end on its compute thread at the next SCF iteration (OpenWork §2: "grab 3D
     #: plot data" mid-run): (spin, n, pad, deliver), deliver(iteration, ScalarField | None, error | None).  Run.snapshot appends.
     snapshots: list = field(default_factory=list)
+    #: RUN CONTROL of the running solve (qchem.RunControl, lane G 2026-12-12): the back end puts its handle's `post(kind)` here, as
+    #: control["post"], once a handle exists ("stop" | "save_and_stop", applied at the next SCF iteration's end, the state saved where
+    #: the run saves).  Empty: the back end offers none, and Run.stop falls back to RunStopped at the next row.
+    control: dict = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -47,8 +51,9 @@ class FieldRef:
 
 
 class RunStopped(RuntimeError):
-    """Raised from the SCF stream when the user stops a run: the back end abandons its solve (SOLID²'s bridge unwinds
-    the SCF loop; an external code's process is terminated) and the run settles FAILED, "stopped by the user"."""
+    """Raised from the SCF stream when the user stops a run that offers no run control (Job.control): the back end abandons
+    its solve (an external code's process is terminated) and the run settles FAILED, "stopped by the user".  A SOLID² run
+    stops through its run control instead: it settles FAILED with its own reason, its result and saved state kept."""
     def __init__(self):
         super().__init__("stopped by the user")
 

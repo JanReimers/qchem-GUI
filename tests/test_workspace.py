@@ -295,8 +295,33 @@ class Solid2EndToEnd(unittest.TestCase):
                 run.stop()                                     # the Stop button, from the GUI thread
         run.compute(on_step=watch)
         self.assertIs(run.status, RunStatus.FAILED)
-        self.assertEqual(run.error, "stopped by the user")
-        self.assertEqual([r.iteration for r in steps], [1, 2], "iteration 3 is where the stop lands")
+        # through the library's run control (lane G 2026-12-12): the SCF ends cleanly at iteration 2's end, in its own words, and the
+        # run keeps its result (the last attempt) instead of unwinding
+        self.assertTrue(run.error.startswith("stopped by run control"), run.error)
+        self.assertIsNotNone(run.result, "a run stopped through its run control keeps its last attempt")
+        self.assertEqual([r.iteration for r in steps], [1, 2], "the stop lands at iteration 2's end")
+
+    def test_save_and_stop_saves_the_state_and_a_rerun_continues_from_it(self):
+        steps = []
+        spec = water(accuracy=Accuracy(representation={"basis": "dzvp"}))
+        run = self.ws().add_run(spec, compute=False)
+        self.assertEqual(run.save_and_stop(), "the run is not running", "nothing to save before it runs")
+
+        def watch(row):
+            steps.append(row)
+            if row.iteration == 2:
+                self.assertIsNone(run.save_and_stop())         # the Save & stop button, from the GUI thread
+        run.compute(on_step=watch)
+        self.assertIs(run.status, RunStatus.FAILED)
+        self.assertIn("save-and-stop", run.error)
+        self.assertEqual([r.iteration for r in steps], [1, 2])
+        state = run.result.state_file
+        self.assertTrue(state and os.path.exists(state), "the run saved its state where it saves")
+        from qviz.backends import solid2_deck
+        again = self.ws().add_run(solid2_deck.continued(spec, state), compute=False)   # "Continue from this state"
+        again.compute()
+        self.assertIs(again.status, RunStatus.READY, again.error)
+        self.assertEqual(again.result.provenance["restartedFrom"]["path"], state)
 
     def test_alpha_max_caps_the_linear_mixing_step(self):
         steps = []

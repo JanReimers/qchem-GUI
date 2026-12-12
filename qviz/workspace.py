@@ -98,8 +98,28 @@ class Run:
 
     def stop(self) -> None:
         """Ask a running (or queued) run to stop: it does at its next SCF iteration (a queued one, before it starts).
-        Safe from any thread."""
-        self._stop = True
+        A run whose back end offers run control (Job.control) stops through it -- the code ends its SCF cleanly and the run
+        keeps its last attempt (its fields, its saved state); otherwise the stream raises RunStopped.  Safe from any thread."""
+        if not self._post("stop"):
+            self._stop = True
+
+    def save_and_stop(self) -> Optional[str]:
+        """Ask the running solve to SAVE its state and stop at its next SCF iteration (a later run continues from it).
+        Returns why it cannot (None: asked): only a back end with run control can save mid-run.  Safe from any thread."""
+        if self.status is not RunStatus.RUNNING:
+            return "the run is not running"
+        return None if self._post("save_and_stop") else f"{self.backend_name} offers no save-and-stop for this run"
+
+    def _post(self, kind: str) -> bool:
+        """Post `kind` through the running job's run control; False when there is none (or it refused)."""
+        post = self.job.control.get("post") if self.job is not None else None
+        if post is None:
+            return False
+        try:
+            post(kind)
+            return True
+        except Exception:                            # noqa: BLE001 -- a handle that cannot take it: the caller falls back
+            return False
 
     def snapshot(self, deliver: Callable, spin: bool = False, n: int = 64, pad: float = 5.0) -> Optional[str]:
         """Ask the RUNNING SCF for its current iterate's density (spin: its spin density), sampled on an n^3 grid at its next

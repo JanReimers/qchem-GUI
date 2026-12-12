@@ -148,6 +148,13 @@ def _native_key(n: dict) -> str:
     return n["deck"] if "deck" in n else json.dumps(n, sort_keys=True)
 
 
+def _offer_control(job: Job, handle) -> None:
+    """Put the running handle's run control on the job (Job.control): Run.stop and Run.save_and_stop post through it.  A
+    library without the door (post) offers none, and Run.stop falls back to RunStopped."""
+    if hasattr(handle, "post"):
+        job.control["post"] = lambda kind: handle.post(kind)
+
+
 def _new_atom(qc, n: dict, build_only: bool = True):
     """The radial atom of an atom job's native dict (qchem_py.Calculator.atom), built and not converged."""
     return qc.Calculator.atom(n["Z"], n["charge"], n["options"], restart_from=n.get("restart_from", ""), build_only=build_only)
@@ -591,6 +598,7 @@ class Solid2Backend:
             else:                                     # Prepare, then the SCF: a handle exists while it runs (live snapshots)
                 calc = self._qc.Calculator(**_calculator_args(n), build_only=True)
             live["sample"] = lambda npts, pad, spin: calc.iterate_density(npts, pad, spin)
+            _offer_control(job, calc)
             saved = n.get("state_save")
             if saved:                                 # converged or not: a later run continues from it (the file says which)
                 states.state_dir().mkdir(parents=True, exist_ok=True)
@@ -632,6 +640,7 @@ class Solid2Backend:
             else:
                 calc = _new_atom(self._qc, a)
             live["sample"] = lambda npts, pad, spin: calc.iterate_density(npts, pad, spin)   # as a molecule's (a live snapshot)
+            _offer_control(job, calc)
             saved = a.get("state_save")
             if saved:
                 states.state_dir().mkdir(parents=True, exist_ok=True)
@@ -675,6 +684,7 @@ class Solid2Backend:
             box = cell_box(struct.lattice, npts)
             return run.field(*box, spin=spin, iterate=iterate)
         live["sample"] = lambda npts, pad, spin: sample(npts, True, spin)
+        _offer_control(job, run)
         converged = run.converge(step)                             # run() clears self._prior, after a refusal has read it
         record = self._prior | json.loads(self._qc.report())
         saved = (json.loads(job.native["deck"]).get("state") or {}).get("save")

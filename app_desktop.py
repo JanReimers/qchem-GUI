@@ -271,13 +271,19 @@ class MainWindow(QtWidgets.QMainWindow):
         self.stop_btn = QtWidgets.QPushButton("■ Stop"); self.stop_btn.setEnabled(False)
         self.stop_btn.setToolTip("Stop the running SCF at its next iteration (an external code's process is terminated)")
         self.stop_btn.clicked.connect(self._stop_live_run)
+        # SAVE & STOP (lane G 2026-12-12, the library's run control): the code saves its state at its next SCF iteration and stops,
+        # so a later run of the same settings continues from it.  Offered only where the back end has run control (SOLID²).
+        self.save_stop_btn = QtWidgets.QPushButton("⏸ Save && stop"); self.save_stop_btn.setEnabled(False)
+        self.save_stop_btn.setToolTip("Save the running SCF's state at its next iteration, then stop (a later run of these settings "
+                                      "continues from it)")
+        self.save_stop_btn.clicked.connect(self._save_and_stop_live_run)
         self.snap_btn = QtWidgets.QPushButton("⧉ Snapshot ρ"); self.snap_btn.setEnabled(False)
         self.snap_btn.setToolTip("Show the RUNNING SCF's current density in the 3D view (its spin density when the field box "
                                  "says so), taken at its next iteration; the run goes on")
         self.snap_btn.clicked.connect(self._snapshot_live_run)
         self._snap_bridge = _SnapshotBridge(); self._snap_bridge.got.connect(self._on_snapshot)
         corner = QtWidgets.QWidget(); lay = QtWidgets.QHBoxLayout(corner); lay.setContentsMargins(0, 0, 0, 0)
-        lay.addWidget(self.snap_btn); lay.addWidget(self.stop_btn)
+        lay.addWidget(self.snap_btn); lay.addWidget(self.stop_btn); lay.addWidget(self.save_stop_btn)
         self.output.setCornerWidget(corner, QtCore.Qt.TopRightCorner)
         self._output_dock = self._dock("Output", self.output, QtCore.Qt.LeftDockWidgetArea)
         # the Output tab the user last CLICKED (kept across sessions); until there is one, a run brings SCF graphs forward
@@ -432,6 +438,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.scf_view.clear()                         # fresh convergence trace for this run
         self._live_run = self._scf_shown = run
         self.stop_btn.setEnabled(True)
+        self.save_stop_btn.setEnabled(run.backend_name == "SOLID²")   # run control: SOLID²'s bridge (another back end says why not)
         why = getattr(run.backend, "why_no_snapshot", lambda s: "this code offers no live snapshot")(run.spec)
         self.snap_btn.setEnabled(why is None)
         self.snap_btn.setToolTip(why or self.snap_btn.toolTip())
@@ -1123,12 +1130,22 @@ class MainWindow(QtWidgets.QMainWindow):
         run = getattr(self, "_live_run", None)
         if run is not None:
             run.stop()
-            self.stop_btn.setEnabled(False)
+            self.stop_btn.setEnabled(False); self.save_stop_btn.setEnabled(False)
             self.statusBar().showMessage(f"stopping {run.summary} at its next iteration …")
+
+    def _save_and_stop_live_run(self):
+        run = getattr(self, "_live_run", None)
+        if run is None:
+            return
+        why = run.save_and_stop()
+        if why:
+            self.statusBar().showMessage(f"save & stop: {why}"); return
+        self.stop_btn.setEnabled(False); self.save_stop_btn.setEnabled(False)
+        self.statusBar().showMessage(f"saving {run.summary}'s state at its next iteration, then stopping …")
 
     def _on_compute_done(self, err):
         self._live_run = None
-        self.stop_btn.setEnabled(False)
+        self.stop_btn.setEnabled(False); self.save_stop_btn.setEnabled(False)
         self.snap_btn.setEnabled(False)
         if err:
             self.statusBar().showMessage(f"compute failed: {err}"); self._log(f"✗ {err}")
