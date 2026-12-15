@@ -8,7 +8,10 @@ FILLED, which is the run sequence:
 - the build run's root `cache`: the seed, which fills the kinetic and 3-centre tables after the basis section closes;
 - an SCF run's root `cache`: fills during the iterations (the 4-centre tensors, a pilot's re-convergence tables);
 - inside a grid pilot's `reconvergences` rows: the re-converged basis's own tables.
-The places are kept (nesting = run sequence, as the policy rows' three places are); the reader totals them.  Reference runs (a
+The places are kept (nesting = run sequence, as the policy rows' three places are); the reader totals them.
+PEAKS (`cachePeak`, beside `cache`; CleanCode D-CACHE-BYTES-MATRIXFREE, 2026-12-15): what a TRANSIENT holder held at most -- a
+density's projection memo, which dies with its density -- filed with `report::Max` at store time.  A peak is never summed: the
+reader takes the MAX over every place it was filed, and shows it apart from the cache total.  Reference runs (a
 pilot's or an audit's comparison) are not the run's and are skipped, as everywhere else.
 """
 from __future__ import annotations
@@ -20,14 +23,15 @@ from .scfresults import is_reference
 _SUFFIXES = ("Bytes", "Entries", "Blocks")
 
 
-def caches(record: Optional[dict]) -> list[tuple[str, dict]]:
-    """Every `cache` tally in the record's own runs, in run order, as (where, tally): where = "<run> ▸ <path>"."""
+def caches(record: Optional[dict], key: str = "cache") -> list[tuple[str, dict]]:
+    """Every `cache` tally (or, with \a key, every `cachePeak`) in the record's own runs, in run order, as (where, tally):
+    where = "<run> ▸ <path>"."""
     found: list[tuple[str, dict]] = []
 
     def walk(x, path: str):
         if isinstance(x, dict):
             for k, v in x.items():
-                if k == "cache" and isinstance(v, dict):
+                if k == key and isinstance(v, dict):
                     found.append((path, v))
                 else:
                     walk(v, f"{path} ▸ {k}")
@@ -47,6 +51,16 @@ def totals(record: Optional[dict]) -> dict[str, float]:
         for k, v in tally.items():
             if isinstance(v, (int, float)) and not isinstance(v, bool):
                 out[k] = out.get(k, 0.0) + float(v)
+    return out
+
+
+def peaks(record: Optional[dict]) -> dict[str, float]:
+    """Each `cachePeak` key's MAX over every place it was filed (a peak is never summed): {"densityProjectionBytes": ..}."""
+    out: dict[str, float] = {}
+    for _, tally in caches(record, "cachePeak"):
+        for k, v in tally.items():
+            if isinstance(v, (int, float)) and not isinstance(v, bool):
+                out[k] = max(out.get(k, 0.0), float(v))
     return out
 
 
@@ -85,7 +99,9 @@ def summary(record: Optional[dict]) -> str:
     # A kind with entries but no bytes (Si's repulsion3C, 2026-12-04: one entry, 0 bytes) holds no dense storage the tally can size:
     # named, so a reader does not take its absence for "never built".
     unsized = sorted(k for k, d in kinds.items() if d.get("Entries") and not d.get("Bytes"))
+    peak = peaks(record).get("densityProjectionBytes")
     return (f"integral caches {_mb(sum(b for _, b in sized))} in {places} place(s): "
             + ", ".join(f"{k} {_mb(b)}" for k, b in sized)
             + (f"; filled with 0 bytes counted: {', '.join(unsized)}" if unsized else "")
-            + (f" (replay memo depth {memo_depth(record)})" if memo_depth(record) is not None else ""))
+            + (f" (replay memo depth {memo_depth(record)})" if memo_depth(record) is not None else "")
+            + (f"; density projection memo peak {_mb(peak)} (transient, not in the total)" if peak else ""))

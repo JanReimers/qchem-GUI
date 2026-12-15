@@ -49,6 +49,18 @@ class CacheInfo(unittest.TestCase):
         self.assertTrue(s.endswith("(replay memo depth 4)"), s)
         self.assertIsNone(cacheinfo.memo_depth(_record()))
 
+    def test_a_peak_is_the_max_over_places_and_stays_out_of_the_total(self):
+        rec = {"si@t1": {"cache": {"overlapBytes": 1048576.0, "overlapEntries": 1.0},
+                         "cachePeak": {"densityProjectionBytes": 2097152.0},
+                         "scf": [{"cachePeak": {"densityProjectionBytes": 3145728.0}},
+                                 {"cachePeak": {"densityProjectionBytes": 1048576.0}}]}}
+        self.assertEqual(cacheinfo.peaks(rec), {"densityProjectionBytes": 3145728.0})
+        self.assertNotIn("densityProjectionBytes", cacheinfo.totals(rec))
+        s = cacheinfo.summary(rec)
+        self.assertTrue(s.startswith("integral caches 1.0 MB in 1 place(s): overlap 1.0 MB"), s)
+        self.assertTrue(s.endswith("density projection memo peak 3.0 MB (transient, not in the total)"), s)
+        self.assertEqual(cacheinfo.peaks(_record()), {})
+
     def test_no_record_says_so(self):
         self.assertIn("none recorded yet", cacheinfo.summary(None))
         self.assertIn("none recorded yet", cacheinfo.summary({"x@t": {"scf": {}}}))
