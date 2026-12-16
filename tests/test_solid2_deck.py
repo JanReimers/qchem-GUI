@@ -697,6 +697,36 @@ class TheSetupRefusesAsAValue(unittest.TestCase):
         self.assertIsInstance(caught.exception.__cause__, be._qc.SetupRefused)
         self.assertIn("SpinMultiplicity", json.dumps(caught.exception.record))
 
+    def test_an_option_refused_while_it_is_read_files_its_deck_row_in_the_run(self):
+        # The bridge opens the run BEFORE it reads the deck-spelled options (OOD-SOLID G5 (e)): a key the deck's reader refuses
+        # files its Deck row in that run -- the molecule's and the atom's -- where it used to fire with no run open and be lost.
+        from qviz.backends.base import Refused
+        be = solid2()
+        job = be.translate(water())
+        job.native["options"] = json.dumps({"notAKey": 1})
+        from qviz.spec import atom as atom_spec
+        atom = be.translate(atom_spec("Ne"))
+        atom.native["atom"]["options"] = json.dumps(json.loads(atom.native["atom"]["options"]) | {"notAKey": 1})
+        for what, j in (("molecule", job), ("atom", atom)):
+            with self.subTest(what), self.assertRaises(Refused) as caught:
+                be.run(j)
+            self.assertIn("notAKey", str(caught.exception))
+            rows = [r for run in caught.exception.record.values() for r in _policy_rows(run) if r.get("name") == "Deck"]
+            self.assertEqual(len(rows), 1, f"the {what}'s Deck row is filed in its run: {json.dumps(caught.exception.record)[:600]}")
+
+
+def _policy_rows(node):
+    """Every `policy` row anywhere in a run's tree, in tree order (the report's policy contract)."""
+    if isinstance(node, dict):
+        for k, v in node.items():
+            if k == "policy" and isinstance(v, list):
+                yield from (r for r in v if isinstance(r, dict))
+            else:
+                yield from _policy_rows(v)
+    elif isinstance(node, list):
+        for v in node:
+            yield from _policy_rows(v)
+
 
 @unittest.skipUnless(solid2()._qc is not None, "qchem_py not built (QCHEM_BUILD)")
 class ReopenedRunsDraw(unittest.TestCase):
