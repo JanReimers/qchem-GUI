@@ -90,10 +90,11 @@ class TheOptions(unittest.TestCase):
         d["physics"]["occupations"] = {"smearing": "fermi-dirac", "kT_Ha": 0.01}
         s = RunSpec.from_dict(d)
         self.assertIsNone(A.why_not(s))
-        self.assertEqual(A.to_options(s)["scf"], {"smearingkT": 0.01})
-        self.assertEqual(A.resolved(s)["occupations"], "Fermi-Dirac, kT = 0.01 Ha")
-        d["physics"]["occupations"] = {"smearing": "gaussian", "kT_Ha": 0.01}
-        self.assertIn("Fermi-Dirac only", A.why_not(RunSpec.from_dict(d)))
+        self.assertEqual(A.to_options(s)["scf"], {"smearing": {"kind": "fd", "width": 0.01}})
+        self.assertEqual(A.resolved(s)["occupations"], "smeared (fd), width 0.01 Ha")
+        d["physics"]["occupations"] = {"smearing": "gaussian", "kT_Ha": 0.01}   # another flavour: the deck's name, no GUI refusal
+        self.assertIsNone(A.why_not(RunSpec.from_dict(d)))
+        self.assertEqual(A.to_options(RunSpec.from_dict(d))["scf"], {"smearing": {"kind": "gaussian", "width": 0.01}})
         self.assertNotIn("scf", A.to_options(atom("O")), "an integer fill states no scf block")
 
     def test_another_code_refuses_the_radial_atom_by_name(self):

@@ -41,6 +41,22 @@ _PP_SET = {"LDA": "gth-lda-valence", "PADE": "gth-lda-valence"}
 _PROJECTOR = {"ortho-atomic": {"orthoAtomic": True}, "pseudo-atomic": {"projector": "pseudoAtomic"},
               "lowdin": {"projector": "siteLMultiplets"}}
 _SOLID2_KEYS = {"deck", "threads"}                    # representation["solid2"] keys a crystal reads
+#: the spec's smearing flavours by the deck's names (qchem::Smearing::DeckName); the fill is structure-neutral, so a molecule takes them too
+_SMEARING = {"fermi-dirac": "fd", "gaussian": "gaussian", "marzari-vanderbilt": "mv"}
+
+
+def smearing_block(spec: RunSpec) -> dict | None:
+    """The deck's scf.smearing for the spec's occupations ({kind, width}), or None for integer occupations."""
+    o = spec.physics.occupations
+    return None if o.smearing == "none" else {"kind": _SMEARING[o.smearing], "width": float(o.kT_Ha)}
+
+
+def hubbard_rows(spec: RunSpec) -> list[dict]:
+    """The deck's solid.hubbard rows for the spec's +U manifolds: one per tagged site.  A molecule states them too, and the
+    library refuses them there in its own words (policy ForeignOption: no molecular DFT+U)."""
+    tags = {s.tag: i for i, s in enumerate(spec.structure.sites) if s.tag}
+    return [{"site": tags[t], "l": h.l, "U_eV": h.U_eV, **_PROJECTOR.get(h.projector, {})}
+            for h in spec.physics.hubbard for t in h.sites]
 _VOLUME = {"CubicP": lambda l: l["a"] ** 3, "CubicF": lambda l: l["a"] ** 3 / 4, "TetragonalP": lambda l: l["a"] ** 2 * l["c"]}
 
 
@@ -89,8 +105,6 @@ def why_not(spec: RunSpec, qc=None) -> Optional[str]:
         return "the periodic facade is pseudopotential DFT"
     if ph.functional not in _PP_SET:
         return f"no pseudopotential set for {ph.functional} (sets: {', '.join(_PP_SET)})"
-    if ph.occupations.smearing not in ("none", "fermi-dirac"):
-        return f"smearing {ph.occupations.smearing}: the periodic facade smears Fermi-Dirac only"
     if ac.kmesh is None:
         return "state accuracy.kmesh (no ε -> k-mesh rule is banked yet)"
     rep = shared_representation(spec)
@@ -186,13 +200,12 @@ def to_deck(spec: RunSpec) -> dict:
         deck["seed"] = ac.scf["seed"]                     # RunOptions::seed by name: IonicSAD (the facade's) | SAD | CoreGuess | Uniform
     solid: dict = {}                                      # the PERIODIC-ONLY options
     if ph.hubbard:
-        solid["hubbard"] = [{"site": tags[t], "l": h.l, "U_eV": h.U_eV, **_PROJECTOR[h.projector]}
-                            for h in ph.hubbard for t in h.sites]
+        solid["hubbard"] = hubbard_rows(spec)
     if solid:
         deck["solid"] = solid
     scf: dict = {}
-    if ph.occupations.smearing == "fermi-dirac":
-        scf["smearingkT"] = ph.occupations.kT_Ha
+    if (sm := smearing_block(spec)) is not None:
+        scf["smearing"] = sm                              # the flavour and its width (SCFParams::SmearingKind / SmearingkT)
     if (ac.scf or {}).get("max_iter"):
         scf["NMaxIter"] = ac.scf["max_iter"]
     for ours, deck_key in (("mixing_alpha", "startingRelaxRo"), ("mixing_alpha_min", "minRelaxRo"), ("mixing_alpha_max", "maxRelaxRo")):

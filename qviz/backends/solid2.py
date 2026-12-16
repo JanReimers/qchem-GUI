@@ -136,11 +136,27 @@ def _calculator_args(n: dict) -> dict:
                 symmetry=n["symmetry"], polarized=n["polarized"], multiplicity=n["multiplicity"], max_iter=n["max_iter"],
                 pp=n["pp"], accelerator=n["accelerator"], mesh_radial=n["mesh_radial"], mesh_angular=n["mesh_angular"],
                 relax_start=n.get("relax_start", 0.0), relax_max=n.get("relax_max", 0.0), diis_depth=n["diis_depth"],
-                diis_sv_tol=n["diis_sv_tol"], mixer=n["mixer"], smearing_kT=n["smearing_kT"],
+                diis_sv_tol=n["diis_sv_tol"], mixer=n["mixer"], options=n.get("options", ""),
                 diis_engage_fd=n["diis_engage_fd"], mom=n["mom"], mom_start=n["mom_start"], relax_min=n["relax_min"],
                 ladder_switch_at=n["ladder_switch_at"], restart_from=n.get("restart_from", ""),
                 basis_file=n.get("basis_file", ""), seed=n.get("seed", ""), angular=n.get("angular", ""),
                 net_charges=n.get("net_charges", []), **{k: n[k] for k, _ in solid2_deck.DECK_GATES})
+
+
+def _molecule_options(spec: RunSpec) -> str:
+    """A molecule's options in the deck's spelling (qchem_py.Calculator's `options`), "" when it states none: the mixer's knobs (a
+    molecule's Pulay runs on its density matrix), the smearing flavour and width, and +U -- which the library refuses for a molecule
+    in its own words (policy ForeignOption), as it does Kerker (DensityMixerGSpace), so the GUI keeps no copy of either."""
+    o: dict = {}
+    sc = spec.accuracy.scf or {}
+    scf = {deck_key: kind(sc[ours]) for ours, deck_key, kind in solid2_deck.MIXER_KNOBS if sc.get(ours)}   # Pulay on D: its depth, start
+    if (sm := solid2_deck.smearing_block(spec)) is not None:
+        scf["smearing"] = sm
+    if scf:
+        o["scf"] = scf
+    if spec.physics.hubbard:
+        o["solid"] = {"hubbard": solid2_deck.hubbard_rows(spec)}
+    return json.dumps(o, sort_keys=True) if o else ""
 
 
 def _native_key(n: dict) -> str:
@@ -344,9 +360,6 @@ class Solid2Backend:
             Capability("physics.relativity", lambda s: s.physics.relativity == "none"
                        or (s.physics.relativity == "scalar" and s.physics.core == "pseudopotential"),
                        "non-relativistic all-electron (scalar relativity only through a pseudopotential)"),
-            Capability("physics.hubbard=()", molecule(lambda s: not s.physics.hubbard), "no molecular DFT+U in the facade"),
-            Capability("physics.occupations: Fermi-Dirac", molecule(lambda s: s.physics.occupations.smearing in ("none", "fermi-dirac")),
-                       "the molecular facade smears Fermi-Dirac only"),
             Capability("accuracy.representation keys", molecule(lambda s: set(rep(s)) <= {"basis"}
                        and set(code_block(s, "solid2")) <= _REP_KEYS | {"deck"}),
                        "a stated representation is a shared basis, or SOLID² settings under representation['solid2'] "
@@ -421,7 +434,9 @@ class Solid2Backend:
             "relax_min": float(scf.get("mixing_alpha_min") or 0.0),
             "ladder_switch_at": -1.0 if scf.get("ladder_switch_at") is None else float(scf["ladder_switch_at"]),
             "mixer": str(scf.get("mixer", "Auto")),          # the facade refuses what a molecule cannot mix (Kerker: G space)
-            "smearing_kT": float(ph.occupations.kT_Ha) if ph.occupations.smearing == "fermi-dirac" else 0.0,
+            # MORE OPTIONS in the deck's spelling (qchem_py.Calculator's `options`): the smearing flavour and width, and +U, which the
+            # library refuses for a molecule in its own words (policy ForeignOption) -- the GUI no longer keeps its own copy
+            "options": _molecule_options(spec),
             "basis_file": str(own.get("basis_file") or ""),
             "seed": str(scf.get("seed") or ""),               # the structure-neutral options, by the deck's names ("" = Auto / Cartesian)
             "angular": "spherical" if rep.get("spherical") else "",

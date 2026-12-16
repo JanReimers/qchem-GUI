@@ -88,7 +88,7 @@ class GoldenDecks(unittest.TestCase):
         self.assertEqual(set(d["solid"]), {"hubbard"}, "only the periodic-only options stay in solid")
         self.assertEqual(d["solid"]["hubbard"], [{"site": 0, "l": 2, "U_eV": 4.0, "projector": "siteLMultiplets"},
                                                  {"site": 1, "l": 2, "U_eV": 4.0, "projector": "siteLMultiplets"}])
-        self.assertEqual(d["scf"], {"smearingkT": 5e-3, "NMaxIter": 200})
+        self.assertEqual(d["scf"], {"smearing": {"kind": "fd", "width": 5e-3}, "NMaxIter": 200})
 
     def test_a_geometry_that_is_not_the_named_entry_goes_inline(self):
         s = crystal("Si strained", fcc(10.5), SI[1], materials="Si_diamond", accuracy={"representation": {"basis": "sipp_sr"}})
@@ -109,11 +109,17 @@ class Refusals(unittest.TestCase):
         base = crystal("Si", *SI, materials="Si_diamond", accuracy={"representation": {"basis": "sipp_sr"}}).to_dict()
         cases = {"kmesh": ({"accuracy": base["accuracy"] | {"kmesh": None}}, "kmesh"),
                  "basis": ({"accuracy": base["accuracy"] | {"representation": None}}, "basis"),
-                 "smearing": ({"physics": base["physics"] | {"occupations": {"smearing": "gaussian", "kT_Ha": 1e-3}}}, "Fermi-Dirac"),
                  "molecular mesh": ({"accuracy": base["accuracy"] | {"representation": {"basis": "sipp_sr", "solid2": {"mesh_radial": 80}}}}, "solid2")}
         for what, (patch, word) in cases.items():
             with self.subTest(what):
                 self.assertIn(word, D.why_not(RunSpec.from_dict(base | patch)) or "")
+
+    def test_a_smearing_flavour_is_the_deck_s_not_a_gui_refusal(self):
+        # The fill is structure-neutral and takes every flavour (qchem::Smearing): the GUI states it, the library runs it.
+        base = crystal("Si", *SI, materials="Si_diamond", accuracy={"representation": {"basis": "sipp_sr"}, "kmesh": [1, 1, 1]}).to_dict()
+        s = RunSpec.from_dict(base | {"physics": base["physics"] | {"occupations": {"smearing": "marzari-vanderbilt", "kT_Ha": 1e-3}}})
+        self.assertIsNone(D.why_not(s))
+        self.assertEqual(D.to_deck(s)["scf"]["smearing"], {"kind": "mv", "width": 1e-3})
 
     def test_an_all_electron_basis_is_refused_in_the_librarys_words(self):
         """The file states its KIND; the library's crystal menu greys an all-electron one, and why_not says its reason."""
@@ -630,6 +636,29 @@ class TheBridgeRunsThem(unittest.TestCase):
         res = be.run(be.translate(smeared))
         std = next(r["scf"]["standard"] for r in res.record.values() if (r.get("scf") or {}).get("standard"))
         self.assertEqual(std["smearingkT"], 0.01, "the run's record files the smearing it ran")
+
+    def test_the_library_refuses_a_molecule_s_plus_u_and_runs_its_pulay_on_d(self):
+        # OOD-SOLID G5 (b): the GUI keeps no copy of these.  +U reaches the library (Calculator's deck-spelled `options`), which refuses
+        # it in its own words; Pulay on the density matrix, with its depth and beside GDM, runs.
+        from qviz.backends.base import Refused
+        from qviz.spec import Accuracy, molecule
+        be = solid2()
+        w = molecule("water", [8, 1, 1], [0, 0, 0, 0, 1.431, 1.107, 0, -1.431, 1.107], theory="DFT", functional="LDA",
+                     accuracy=Accuracy(scf={"max_iter": 1}))
+        d = w.to_dict()
+        d["structure"]["sites"][0]["tag"] = "O1"
+        d["physics"]["hubbard"] = [{"sites": ["O1"], "l": 1, "U_eV": 2.0}]
+        plus_u = RunSpec.from_dict(d)
+        self.assertTrue(be.capabilities().can_run(plus_u), "the GUI no longer pre-empts the library")
+        with self.assertRaises(Refused) as got:
+            be.run(be.translate(plus_u))
+        self.assertIn("ForeignOption", str(got.exception))
+        pulay = RunSpec.from_dict(w.to_dict() | {"accuracy": w.to_dict()["accuracy"] | {"scf": {"max_iter": 1, "mixer": "Pulay",
+                                                                                              "pulay_depth": 6, "accelerator": "GDM"}}})
+        res = be.run(be.translate(pulay))
+        scf = next(r["scf"] for r in res.record.values() if (r.get("scf") or {}).get("standard"))
+        self.assertIn("Pul", scf["standard"]["mixer"], "Pulay on D (linear steps before its history engages)")
+        self.assertEqual(scf["advanced"]["pulayDepth"], 6, "the run's record files the Pulay depth it ran")
 
     def test_compute_u_is_rundeck_s(self):
         s = mno_plus_u()

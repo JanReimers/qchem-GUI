@@ -101,7 +101,8 @@ def accelerator_defaults(s: RunSpec, mol: bool) -> dict:
         engage = "from the start"
     else:
         engage = f"{s.num_electrons ** 2 * 0.08 / 32:.3g}, Z-scaled"
-    return {"depth": 4, "sv": 0.0, "sv_rel": 1e-4, "engage": engage}   # the absolute SV floor is OFF; the prune is RELATIVE (qchem bfb995513)
+    return {"depth": 8, "sv": 0.0, "sv_rel": 1e-4, "engage": engage}   # depth 8 since the per-kind defaults (qchem, 2026-12-15); the absolute SV
+                                                                        # floor is OFF, the prune RELATIVE (qchem bfb995513)
 
 
 def _mono() -> QtGui.QFont:
@@ -411,7 +412,7 @@ class SetupPanel(QtWidgets.QWidget):
         f.addRow("DIIS engages below [F,D]", self.diis_engage)
         self.mix_box = QtWidgets.QComboBox(); self.mix_box.addItems(MIXERS)
         self.mix_box.setToolTip("The density mixer.  Auto: Pulay on D for a crystal without a Fock history, else linear; "
-                                "Kerker and Pulay mix in G space, so a molecule takes Auto or Linear")
+                                "Kerker screens in G space (a crystal only); Pulay mixes a molecule's density matrix (state its depth)")
         self.mix_box.activated.connect(lambda i: self._edit({"accuracy": {"scf": {"mixer": MIXERS[i]}}}, "mixer"))
         f.addRow("ρ mixer", self.mix_box)
         self.kerker_g0 = QtWidgets.QDoubleSpinBox(); self.kerker_g0.setRange(0.0, 5.0); self.kerker_g0.setDecimals(2)
