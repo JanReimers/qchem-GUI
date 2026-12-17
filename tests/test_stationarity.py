@@ -10,11 +10,17 @@ from qviz import stationarity
 from qviz.data import SCFCell, SCFRow
 
 
-def run(converged=True, gates=None, rows=(), pilot=None):
+def run(converged=True, gates=None, rows=(), pilot=None, legacy=False):
+    """A run's record as the library files it: the SCF's own result, and the run's scfTotal (pilotIterations: the pilot's share).
+    `legacy`: a record saved before scfTotal, the pilot's share on the last result."""
     res = {"converged": converged, "iterations": 9}
     if gates is not None: res["gates"] = gates
-    if pilot: res["pilotIterations"] = pilot
-    return SimpleNamespace(converged=converged, record={"H2O": {"scf": {}, "result": res}}, scf=list(rows))
+    run = {"scf": {"result": res}}
+    if legacy:
+        if pilot: res["pilotIterations"] = pilot
+    else:
+        run["scfTotal"] = {"converged": converged, "iterations": 9 + (pilot or 0)} | ({"pilotIterations": pilot} if pilot else {})
+    return SimpleNamespace(converged=converged, record={"H2O": run}, scf=list(rows))
 
 
 def gate(name, threshold, last, met):
@@ -48,6 +54,10 @@ class Verdict(unittest.TestCase):
     def test_a_pilot_says_its_grids_were_chosen_on_the_energy(self):
         v = stationarity.verdict(run(gates=[gate("[F,D]", 1e-5, 4e-6, True)], pilot=6))
         self.assertTrue(v[0].endswith("its grids were chosen on |dE| alone"), v[0])
+        v = stationarity.verdict(run(gates=[gate("[F,D]", 1e-5, 4e-6, True)], pilot=6, legacy=True))
+        self.assertTrue(v[0].endswith("its grids were chosen on |dE| alone"), "a record saved before scfTotal: " + v[0])
+        v = stationarity.verdict(run(gates=[gate("[F,D]", 1e-5, 4e-6, True)]))
+        self.assertFalse(v[0].endswith("alone"), v[0])
 
     def test_without_the_report_write_the_last_rows_cells_answer(self):
         rows = [SCFRow(7, -76.0, (SCFCell("Etotal", -76.0), SCFCell("[F,D]", 2.5e-3, "log"),

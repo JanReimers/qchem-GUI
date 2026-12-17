@@ -14,7 +14,7 @@ from __future__ import annotations
 import math
 from typing import Optional
 
-from qviz.scfresults import last_scf_result
+from qviz.scfresults import last_scf_result, pilot_iterations
 
 #: the Setup panel's "?" beside the gates: one paragraph
 HELP_TEXT = (
@@ -92,7 +92,7 @@ def verdict(result) -> Optional[tuple[str, bool]]:
     if gates is None:
         return None
     held = [g for g in gates if _is_stationarity(g["name"] or "") and g["threshold"] is not None and g["met"]]
-    pilot = (last_scf_result(getattr(result, "record", None)) or {}).get("pilotIterations")
+    pilot = pilot_iterations(getattr(result, "record", None))
     tail = "; its grids were chosen on |dE| alone" if pilot else ""
     if held:
         return ("Stationary: " + ", ".join(f"{g['name']} {_sci(g['last'])} < {_sci(g['threshold'])}" for g in held) + tail, False)
