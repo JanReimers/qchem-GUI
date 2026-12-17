@@ -454,7 +454,7 @@ class TheBridgeRunsThem(unittest.TestCase):
         deck = json.loads(solid2().translate(si_inline(mixer="Kerker")).native["deck"])
         r, _ = RundeckReadsThem.rundeck(self, deck, "--check")
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn("KerkerG0 > 0", r.stderr + r.stdout)
+        self.assertIn("scf.mixer Kerker with no scf.kerkerG0", r.stderr + r.stdout)   # lane A's DensityMixer policy row (SCFRecipe.C)
 
     def test_a_stated_seed_and_spherical_gaussians_reach_a_deck_the_library_takes(self):
         import dataclasses
