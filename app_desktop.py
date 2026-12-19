@@ -381,6 +381,15 @@ class MainWindow(QtWidgets.QMainWindow):
 
         self.spin_on = QtWidgets.QCheckBox("spin view (rotate the camera)"); self.spin_on.toggled.connect(self._toggle_spin)
         form.addRow(self.spin_on)
+
+        # which nucleus is which (user 2026-11-12, qchem-GUI OpenWork "GUI 3D view: which nucleus is which"): each its own switch
+        self.by_element = QtWidgets.QCheckBox("colour atoms by element (legend)")
+        self.by_element.setToolTip("Every atom in its element's colour -- under a field too, where the markers are otherwise grey -- "
+                                   "with a legend naming each element")
+        self.by_element.toggled.connect(self._refresh_3d); form.addRow(self.by_element)
+        self.cell_on = QtWidgets.QCheckBox("unit cell edges"); self.cell_on.setChecked(True)
+        self.cell_on.setToolTip("The crystal's unit cell: the parallelepiped on its lattice vectors")
+        self.cell_on.toggled.connect(self._refresh_3d); form.addRow(self.cell_on)
         self._spin_timer = QtCore.QTimer(self); self._spin_timer.timeout.connect(self._spin_tick)
         self._sweep_timer = QtCore.QTimer(self); self._sweep_timer.timeout.connect(self._sweep_tick)
         self._sweep_dir = 1
@@ -897,7 +906,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 level = vmax * 10.0 ** (-3.0 + (self.iso.value() / 200.0) * 2.5)  # ~0.001..0.3·max
                 scene.add_isosurface(p, f, levels=[level],
                                      style="wireframe" if rep == "Wireframe" else "surface")
-            scene.add_structure(p, struct, nuclei=True)
+            scene.add_structure(p, struct, nuclei=True, by_element=self.by_element.isChecked())
             if self.slice_on.isChecked():
                 grid = field_to_imagedata(f)
                 a0 = f.origin[axis]; a1 = a0 + (f.dims[axis]-1)*f.spacing[axis]
@@ -909,7 +918,9 @@ class MainWindow(QtWidgets.QMainWindow):
                 else:
                     p.add_mesh(sl, name="slice", cmap="inferno", show_scalar_bar=False)
         elif struct is not None:                 # no field yet (sampling in flight) -> show the molecule
-            scene.add_structure(p, struct)
+            scene.add_structure(p, struct, by_element=self.by_element.isChecked())
+        if struct is not None and self.cell_on.isChecked() and not (f is not None and rep == "Surface (height)"):
+            scene.add_cell_edges(p, struct)      # a crystal only (add_cell_edges draws nothing for a molecule)
 
     def _render_field(self, f, struct, sampling_key=None):
         """Draw `f` (None: the atoms alone).  `sampling_key`: the field is still being sampled -- overlay its progress."""
@@ -918,6 +929,7 @@ class MainWindow(QtWidgets.QMainWindow):
         rep_changed = rep != getattr(self, "_last_rep", None)   # switching rep re-frames the view
         keep = (self.ws.selected is self._cam_run) and not rep_changed
         cam = p.camera_position if keep else None
+        self._controls.setRowVisible(self.cell_on, struct is not None and struct.is_periodic)   # only a crystal has a cell
         p.suppress_rendering = True
         try:
             p.clear(); self._draw_field(p, f, struct)
@@ -977,6 +989,7 @@ class MainWindow(QtWidgets.QMainWindow):
         pair = tuple(id(r) for r, _f, _s in panes)
         reframe = pair != self._cam_pair
         rep = self.rep_box.currentText()
+        self._controls.setRowVisible(self.cell_on, any(s is not None and s.is_periodic for _r, _f, s in panes))
         p.suppress_rendering = True
         try:
             p.clear()

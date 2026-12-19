@@ -12,9 +12,20 @@ import pyvista as pv
 
 from .data import Structure, ScalarField, VectorField
 
-# CPK-ish colours and covalent radii (bohr, scaled for display)
+# CPK-ish colours and covalent radii (bohr, scaled for display).  The first seven are this app's own picks; the rest are Jmol's
+# element colours (the common convention, so a chemist reads them without the legend), H to Kr and the heavier elements our
+# decks and materials use.
 _CPK = {"H": "#e6e6e6", "O": "#ff4d3d", "C": "#3a3a3a", "N": "#4d6dff",
-        "Si": "#f0c33c", "Li": "#9b59b6", "Na": "#a0c4ff"}
+        "Si": "#f0c33c", "Li": "#9b59b6", "Na": "#a0c4ff",
+        "He": "#d9ffff", "Be": "#c2ff00", "B": "#ffb5b5", "F": "#90e050", "Ne": "#b3e3f5", "Mg": "#8aff00", "Al": "#bfa6a6",
+        "P": "#ff8000", "S": "#ffff30", "Cl": "#1ff01f", "Ar": "#80d1e3", "K": "#8f40d4", "Ca": "#3dff00", "Sc": "#e6e6e6",
+        "Ti": "#bfc2c7", "V": "#a6a6ab", "Cr": "#8a99c7", "Mn": "#9c7ac7", "Fe": "#e06633", "Co": "#f090a0", "Ni": "#50d050",
+        "Cu": "#c88033", "Zn": "#7d80b0", "Ga": "#c28f8f", "Ge": "#668f8f", "As": "#bd80e3", "Se": "#ffa100", "Br": "#a62929",
+        "Kr": "#5cb8d1", "Rb": "#702eb0", "Sr": "#00ff00", "Y": "#94ffff", "Zr": "#94e0e0", "Nb": "#73c2c9", "Mo": "#54b5b5",
+        "Ru": "#248f8f", "Rh": "#0a7d8c", "Pd": "#006985", "Ag": "#c0c0c0", "Cd": "#ffd98f", "In": "#a67573", "Sn": "#668080",
+        "Sb": "#9e63b5", "Te": "#d47a00", "I": "#940094", "Xe": "#429eb0", "Cs": "#57178f", "Ba": "#00c900", "La": "#70d4ff",
+        "Ce": "#ffffc7", "Gd": "#45ffc7", "W": "#2194d6", "Pt": "#d0d0e0", "Au": "#ffd123", "Hg": "#b8b8d0", "Pb": "#575961",
+        "U": "#008fff"}
 _RAD = {"H": 0.45, "O": 0.72, "C": 0.70, "N": 0.68, "Si": 1.05,
         "Li": 1.20, "Na": 1.40}
 _DEFAULT = ("#b36bff", 0.7)
@@ -33,13 +44,20 @@ def field_to_imagedata(f: ScalarField) -> pv.ImageData:
 _NUCLEUS_SCALE, _NUCLEUS_COLOUR, _NUCLEUS_BOND = 0.3, "#8c8c8c", 0.05
 
 
-def add_structure(p: pv.Plotter, s: Structure, *, bond_scale: float = 1.3, nuclei: bool = False):
+def element_colour(sym: str) -> str:
+    """The colour an element's atoms are drawn in (the table above; an element it lacks gets the one fallback)."""
+    return _CPK.get(sym, _DEFAULT[0])
+
+
+def add_structure(p: pv.Plotter, s: Structure, *, bond_scale: float = 1.3, nuclei: bool = False, by_element: bool = False):
     """Ball-and-stick: spheres for atoms, tubes for bonds within range.  `nuclei`: drawn under a field, where CPK-sized,
-    CPK-coloured balls hide the density near the core and clash with the isosurface colours -- small grey markers."""
+    CPK-coloured balls hide the density near the core and clash with the isosurface colours -- small grey markers.
+    `by_element` (user 2026-11-12, "which nucleus is which"): every atom in its element's colour, the small markers too, and a
+    legend naming each element present (actor name "element_legend")."""
     for sym, R in zip(s.symbols, s.positions):
-        colour, rad = (_CPK.get(sym, _DEFAULT[0]), _RAD.get(sym, _DEFAULT[1]))
+        colour, rad = (element_colour(sym), _RAD.get(sym, _DEFAULT[1]))
         if nuclei:
-            colour, rad = _NUCLEUS_COLOUR, _NUCLEUS_SCALE * rad
+            colour, rad = (colour if by_element else _NUCLEUS_COLOUR), _NUCLEUS_SCALE * rad
         p.add_mesh(pv.Sphere(radius=rad, center=R),
                    color=colour, smooth_shading=True,
                    specular=0.6, specular_power=20, name=f"atom_{sym}_{R}")
@@ -53,6 +71,28 @@ def add_structure(p: pv.Plotter, s: Structure, *, bond_scale: float = 1.3, nucle
             if d < rcut:
                 p.add_mesh(pv.Tube(P[i], P[j], radius=_NUCLEUS_BOND if nuclei else 0.12, n_sides=20),
                            color="#9aa0aa", smooth_shading=True)
+    if by_element:
+        present = list(dict.fromkeys(s.symbols))          # first-seen order: the structure's own order
+        p.add_legend([[sym, element_colour(sym)] for sym in present], bcolor="#1e2127", border=True, face="circle",
+                     size=(0.12, 0.05 * len(present)), loc="upper right", name="element_legend")
+
+
+def cell_edges(lattice) -> pv.PolyData:
+    """The 12 edges of the unit cell: the parallelepiped on the lattice vectors (ROWS of `lattice`, bohr) from the origin, where
+    the crystal's atoms and its sampled field box start (solid2.cell_box)."""
+    a, b, c = (np.asarray(v, float) for v in np.asarray(lattice, float))
+    corner = [np.zeros(3), a, b, c, a + b, a + c, b + c, a + b + c]
+    pairs = [(0, 1), (0, 2), (0, 3), (1, 4), (1, 5), (2, 4), (2, 6), (3, 5), (3, 6), (4, 7), (5, 7), (6, 7)]
+    lines = np.hstack([[2, i, j] for i, j in pairs])
+    return pv.PolyData(np.array(corner), lines=lines)
+
+
+def add_cell_edges(p: pv.Plotter, s: Structure):
+    """Draw a crystal's unit cell as thin light lines (user 2026-11-12: "User will also want to see the unit edges").  A molecule
+    or an atom has no cell: nothing is drawn.  Actor name "cell_edges"."""
+    if s is None or not s.is_periodic:
+        return
+    p.add_mesh(cell_edges(s.lattice), color="#b8bcc6", line_width=2, name="cell_edges")   # light: the 3D view is dark (style)
 
 
 def add_isosurface(p: pv.Plotter, f: ScalarField, *, levels=None,
