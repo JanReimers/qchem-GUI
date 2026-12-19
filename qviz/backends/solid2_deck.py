@@ -3,7 +3,7 @@ qviz.backends.solid2_deck -- a crystal RunSpec as a qchem INPUT DECK (doc/RunSpe
 
 The GUI's RunSpec never reaches the library.  This module is the ONE translator: RunSpec -> deck JSON (qchem
 src/Calculation/Deck.C, SCHEMA 2: doc/InputDeck.md §3, the shared options at the top, only the
-periodic-only ones in `solid`): the file `rundeck` runs, and the JSON the bridge hands to `deck::Build`
+periodic-only ones in `solid`): the file `rundeck` runs, and the JSON the bridge hands to `deck::Prepare`
 (`qchem_py.SolidRun`, qviz.backends.solid2).  So every GUI crystal run is a deck `rundeck` reproduces, and there is no second copy of the
 deck's resolve logic in pybind.
 

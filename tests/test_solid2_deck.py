@@ -1,7 +1,7 @@
 """The RunSpec -> qchem deck translator (qviz.backends.solid2_deck; doc/RunSpecPlan.md §9 route (b)).
 
 GOLDEN DECKS: a spec stating what qchem's banked bench decks state translates to exactly that deck; the decks it writes are
-accepted by `rundeck --check`.  THE BRIDGE: the same deck through `qchem_py.SolidRun` (deck::Build) runs the same iterates as
+accepted by `rundeck --check`.  THE BRIDGE: the same deck through `qchem_py.SolidRun` (deck::Prepare) runs the same iterates as
 rundeck to the last digit, and a refusal / an unconverged SCF comes back in the library's words.
 
 SCOPE (user ruling 2026-11-26): these test the BINDING'S CONTRACT -- what reaches the deck, the record and the rows -- never the
@@ -664,7 +664,7 @@ class TheBridgeRunsThem(unittest.TestCase):
         s = mno_plus_u()
         v = solid2().capabilities().can_run(RunSpec.from_dict(s.to_dict() | {"task": {"kind": "compute_U", "compute_U": {"method": "ACBN0"}}}))
         self.assertFalse(v)
-        self.assertTrue(any("deck::Build stops at the SCF" in r for r in v.reasons), v.reasons)
+        self.assertTrue(any("deck::Prepare stops at the SCF" in r for r in v.reasons), v.reasons)
 
 
 if __name__ == "__main__":

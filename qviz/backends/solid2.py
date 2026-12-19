@@ -7,7 +7,7 @@ with the GIL released, streaming each iteration through the facade's constructor
 Result samples density / spin density / orbitals in process, lazily.
 
 A CRYSTAL: translate(spec) writes the qchem INPUT DECK (solid2_deck.to_deck -- the one translator, the file `rundeck`
-runs); run() hands its JSON to `qchem_py.SolidRun` (deck::Build: resolve, lattice, basis, SolidSetup) and converges the
+runs); run() hands its JSON to `qchem_py.SolidRun` (deck::Prepare: resolve, lattice, basis, SolidSetup) and converges the
 deck's schedule (deck::ScheduleToRun), streaming the same IterationRow cells.  A deck or setup the library refuses
 raises with the library's text; an SCF that does not converge returns its SCFFailure reason and no energy.
 
@@ -30,10 +30,10 @@ AN ATOM (structure kind "atom"): the RADIAL atom facade (qchem AtomCalculation: 
 `qchem_py.Calculator.atom(Z, charge, options)`; translate(spec) writes its options in the deck's spelling (solid2_atom).  It
 saves and continues as a molecule does, and a live snapshot draws its SCF iterate; a level draws as its own m partner, phi(|r|) Y_lm.
 
-BUILD -> RUN: build(job) stops before the SCF (a crystal's deck::Build, a molecule's MoleculeCalculation::Prepare) and keeps
+BUILD -> RUN: build(job) stops before the SCF (a crystal's deck::Prepare, a molecule's MoleculeCalculation::Prepare) and keeps
 the calculation; a Run of the same job converges it, so the Basis and Grids tabs read what the run will use.
 
-Scope today: single points.  A crystal's post-SCF actions (compute_U) need `rundeck` (deck::Build stops at the
+Scope today: single points.  A crystal's post-SCF actions (compute_U) need `rundeck` (deck::Prepare stops at the
 SCF); a crystal's density and spin density are sampled (SolidRun.field, over the cell's bounding box), its bands are not yet.
 """
 from __future__ import annotations
@@ -307,7 +307,7 @@ class Solid2Backend:
         return solid2_deck.why_not(spec, self._qc)
 
     def build(self, job: Job) -> dict:
-        """Every pre-SCF step alone and the build run's record: a crystal's deck::Build (basis, grids, pseudopotentials, audits),
+        """Every pre-SCF step alone and the build run's record: a crystal's deck::Prepare (basis, grids, pseudopotentials, audits),
         a molecule's MoleculeCalculation::Prepare (basis per irrep with the overlap's conditioning, every mesh, the SCF iterator;
         its run "<ID> build").  The built calculation is KEPT: a Run of the same job converges it instead of building again (an
         edited spec's job differs: rebuilt).  Raises Refused (the library's text and record) on a refusal.  Call on the app's
@@ -353,7 +353,7 @@ class Solid2Backend:
             Capability("structure.kind=atom -> the radial atom", atom, lambda s: solid2_atom.why_not(s) or ""),
             Capability("task.kind=energy", lambda s: s.task.kind == "energy",
                        "single points only (MoleculeSession relax is not bound; a crystal's compute_U runs in rundeck: "
-                       "deck::Build stops at the SCF)"),
+                       "deck::Prepare stops at the SCF)"),
             Capability("physics.theory/functional", molecule(lambda s: (s.physics.theory, s.physics.functional
                        if s.physics.theory == "DFT" else None) in _MODEL),
                        "molecular models are HF, LDA, PADE and Xalpha"),
@@ -685,7 +685,7 @@ class Solid2Backend:
                       record=record, state_file=saved if saved and os.path.exists(saved) else None)
 
     def _run_deck(self, job: Job, step, steps: list[SCFRow], live: dict) -> Result:
-        """A crystal: deck::Build (a refusal raises with the library's text), then the deck's schedule, streamed."""
+        """A crystal: deck::Prepare (a refusal raises with the library's text), then the deck's schedule, streamed."""
         kept = self._kept_build(job.native)
         states.state_dir().mkdir(parents=True, exist_ok=True)      # the facade writes the state aside and renames it in
         self._qc.clear_report()
