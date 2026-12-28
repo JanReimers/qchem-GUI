@@ -549,8 +549,10 @@ class GridsTab(unittest.TestCase):
         cond = gridinfo.conditioning(res.record)
         self.assertEqual(cond[0], "19 functions (dzvp)", "the run's basis section, read")
         self.assertIn("condition number", cond[1])
-        self.assertRegex(res.resolved["SCF gates"], r"^run: \[F,D\] 1e-05, density change 0.0001; at most \d+ iterations$",
-                         "the gates the record says the SCF used; off (1e30) gates are not listed")
+        used = next(r["scf"]["standard"] for r in reversed(res.record.values()) if (r.get("scf") or {}).get("standard"))
+        self.assertEqual((used["minDE"], used["minDFD"]), ("off", "off"), "the two gates the line must leave out")
+        self.assertEqual(res.resolved["SCF gates"], f"run: [F,D] {used['minFD']:g}, density change {used['minDrho']:g}; at most 1 iterations",
+                         "the gates the record says the SCF used (the library's defaults, read, not repeated); off gates are not listed")
         self.assertTrue(be.translate(w).resolved["SCF gates"].startswith("planned:"))
 
     def test_a_build_says_the_pilot_has_not_sized_its_rasters_yet(self):
