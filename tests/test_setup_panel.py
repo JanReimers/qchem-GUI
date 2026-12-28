@@ -19,6 +19,8 @@ from qviz.agent.tools import Toolset                              # noqa: E402
 from qviz.backends import FakeBackend                             # noqa: E402
 from qviz.backends.base import BackendRegistry                    # noqa: E402
 from qviz.draft import SpecDraft                                  # noqa: E402
+from qviz import setup_panel                                      # noqa: E402
+from qviz.backends.solid2 import gate_defaults                    # noqa: E402
 from qviz.setup_panel import SetupPanel                          # noqa: E402
 from qviz.workspace import Workspace                             # noqa: E402
 import tempfile as _bse_tmp; from qviz import bse as _bse; _bse.BASES_DIR = _bse_tmp.mkdtemp(prefix="qchem-gui-bases-")   # never ~/.solid2/bases
@@ -276,7 +278,8 @@ class ScfKnobs(unittest.TestCase):
         from qviz.backends.solid2 import Solid2Backend
         self.be = Solid2Backend()
         self.draft = SpecDraft(molecules.preset_spec("Water (H2O)"))
-        self.panel = SetupPanel(self.draft, BackendRegistry([FakeBackend(), self.be]))
+        self.panel = SetupPanel(self.draft, BackendRegistry([FakeBackend(), self.be]), qc=self.be._qc)
+        self.gate_defaults = gate_defaults(self.be._qc)           # the library's own; None without the extension
 
     def test_diis_and_mom_knobs_reach_the_facade_s_arguments(self):
         p = self.panel
@@ -317,24 +320,41 @@ class ScfKnobs(unittest.TestCase):
         n = self.be.translate(self.draft.spec).native
         self.assertEqual((n["gate_fd"], n["gate_drho"], n["gate_de"], n["gate_dfd"]), (0.0, -1.0, 1e-8, -1.0))
         p.gates["gate_fd"].setCurrentText("1e-5"); p.gates["gate_fd"].activated.emit(p.gates["gate_fd"].currentIndex())
-        self.assertNotIn("gate_fd", self.draft.spec.accuracy.scf, "picking the default's value removes the key")
+        self.assertEqual(self.draft.spec.accuracy.scf["gate_fd"], 1e-5)
         si = crystal("Si", *SI, accuracy={"representation": {"basis": "sipp_sr"}, "scf": {"gate_drho": 1e-6, "gate_dfd": "off"}})
         deck = solid2_deck.to_deck(si)["scf"]
         self.assertEqual((deck["minDeltaRhoPerElectron"], deck["minDeltaFD"]), (1e-6, "off"))
 
     def test_the_certifies_line_turns_amber_on_an_energy_only_run(self):
         p = self.panel
-        self.assertTrue(p.certifies.text().startswith("a stationary density ([F,D] < 1e-5 and Δρ < 1e-4)"), p.certifies.text())
+        fd, drho = (setup_panel._sci(self.gate_defaults[k]) for k in ("gate_fd", "gate_drho"))
+        self.assertTrue(p.certifies.text().startswith(f"a stationary density ([F,D] < {fd} and Δρ < {drho})"), p.certifies.text())
         self.assertEqual(p.certifies.styleSheet(), "")
         for k, v in (("gate_de", "1e-8"), ("gate_fd", "off"), ("gate_drho", "off")):
             p.gates[k].setCurrentText(v); p.gates[k].activated.emit(p.gates[k].currentIndex())
         self.assertTrue(p.certifies.text().startswith("the ENERGY to 1e-8 only"), p.certifies.text())
         self.assertNotEqual(p.certifies.styleSheet(), "", "energy only: the line is amber")
 
-    def test_an_unstated_gate_shows_its_value(self):
-        p = self.panel
-        self.assertEqual({k: b.currentText() for k, b in p.gates.items()},
-                         {"gate_fd": "1e-5", "gate_drho": "1e-4", "gate_de": "off", "gate_dfd": "off"})
+    def test_an_unstated_gate_shows_the_library_s_value(self):
+        self.assertEqual({k: b.currentText() for k, b in self.panel.gates.items()},
+                         {k: v if v == "off" else setup_panel._sci(v) for k, v in self.gate_defaults.items()})
+
+    def test_a_picked_gate_is_stated_even_at_the_library_s_default(self):
+        """A later library default must not change what the user chose (2026-12-28: 1e-5 was dropped as "the default" and ran at 2e-6)."""
+        for key, box in self.panel.gates.items():
+            self.assertNotIn(key, self.draft.spec.accuracy.scf or {})
+            box.activated.emit(box.currentIndex())                  # the value already shown: the default's
+            self.assertEqual(self.draft.spec.accuracy.scf[key], self.gate_defaults[key], key)
+
+    def test_without_the_library_an_unstated_gate_names_no_number(self):
+        p = SetupPanel(self.draft, BackendRegistry([FakeBackend()]))
+        self.assertEqual({b.currentText() for b in p.gates.values()}, {"default"})
+        self.assertIn("[F,D] at the library's default", p.certifies.text())
+        fd = p.gates["gate_fd"]
+        fd.setCurrentText("1e-6"); fd.activated.emit(fd.currentIndex())
+        self.assertEqual(self.draft.spec.accuracy.scf["gate_fd"], 1e-6)
+        fd.setCurrentText("default"); fd.activated.emit(fd.currentIndex())
+        self.assertNotIn("gate_fd", self.draft.spec.accuracy.scf)
 
     def test_auto_and_default_say_what_they_resolve_to(self):
         p = self.panel                                                     # the fixture's draft: water, HF, all-electron

@@ -22,6 +22,7 @@ import tempfile
 import unittest
 
 from qviz.backends import solid2_deck as D
+from qviz.backends.solid2 import gate_defaults
 from qviz.spec import RunSpec
 
 BENCH = D.qchem_src() / "decks/bench"
@@ -556,9 +557,10 @@ class TheBridgeRunsThem(unittest.TestCase):
         rows = []
         res = be.run(be.translate(w), rows.append)
         std = next(r["scf"]["standard"] for k, r in res.record.items() if (r.get("scf") or {}).get("standard"))
-        self.assertEqual((std["minDE"], std["minDrho"], std["minFD"]), (1e-8, "off", 1e-5))
+        fd = gate_defaults(be._qc)["gate_fd"]                       # the one gate left unstated
+        self.assertEqual((std["minDE"], std["minDrho"], std["minFD"]), (1e-8, "off", fd))
         tol = {c.title: c.tolerance for c in rows[-1].cells}
-        self.assertEqual((tol["ΔE/E"], tol["Δρ"], tol["[F,D]"]), (1e-8, None, 1e-5))
+        self.assertEqual((tol["ΔE/E"], tol["Δρ"], tol["[F,D]"]), (1e-8, None, fd))
         deck = json.loads(be.translate(si_inline(gate_de=1e-7, gate_dfd="off")).native["deck"])
         r, _ = RundeckReadsThem.rundeck(self, deck, "--check")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
@@ -575,12 +577,17 @@ class TheBridgeRunsThem(unittest.TestCase):
         self.assertNotIn("accuracy", json.loads(plain) if isinstance(plain, str) else plain)
         self.assertEqual(json.loads(be._qc.SolidRun(plain).resolved())["accuracy"], D.LIB_EPS)   # ... and runs the same ε
 
-    def test_the_panel_s_gate_defaults_are_the_deck_s(self):
-        from qviz.setup_panel import GATE_DEFAULTS
+    def test_the_library_s_gate_defaults_are_what_a_molecule_and_an_atom_run_with(self):
+        """gate_defaults reads a crystal's resolved deck; the panel shows the answer for every kind, so each kind must run it."""
+        from qviz import molecules
         be = solid2()
-        scf = json.loads(be._qc.SolidRun(be.translate(si_inline()).native["deck"]).resolved())["scf"]
-        for key, deck_key in D.DECK_GATES:
-            self.assertEqual(scf[deck_key], GATE_DEFAULTS[key], deck_key)
+        d = gate_defaults(be._qc)
+        want = (d["gate_fd"], d["gate_drho"], d["gate_de"], d["gate_dfd"])
+        for spec in (molecules.preset_spec("Water (H2O)"), molecules.atom_spec("He")):
+            scf = {k: v for k, v in (spec.accuracy.scf or {}).items() if not k.startswith("gate_")}
+            spec = RunSpec.from_dict(spec.to_dict() | {"accuracy": spec.to_dict()["accuracy"] | {"scf": scf | {"max_iter": 1}}})
+            std = [r["scf"]["standard"] for r in be.run(be.translate(spec)).record.values() if (r.get("scf") or {}).get("standard")][-1]
+            self.assertEqual((std["minFD"], std["minDrho"], std["minDE"], std["minDFD"]), want, spec.label)
 
     def test_the_panel_s_diis_defaults_are_what_the_library_runs(self):
         from qviz import molecules

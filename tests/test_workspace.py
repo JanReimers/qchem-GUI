@@ -24,6 +24,7 @@ import numpy as np
 
 from qviz import project
 from qviz.backends import BackendRegistry, FakeBackend, Solid2Backend
+from qviz.backends.solid2 import gate_defaults
 from qviz.spec import Accuracy, RunSpec, atom, molecule
 from qviz.workspace import RunStatus, Workspace
 
@@ -339,9 +340,9 @@ class Solid2EndToEnd(unittest.TestCase):
         steps = []
         run = self.ws().add_run(water(accuracy=Accuracy(representation={"basis": "dzvp"})), compute=False)
         run.compute(on_step=steps.append)
-        self.assertEqual(steps[-1].titles[:4], ("Etotal", "[F,D]", "ΔE/E", "‖ΔD‖"), "the molecular HF console's columns")
+        self.assertEqual(steps[-1].titles[:5], ("Etotal", "[F,D]", "[F,D]max", "ΔE/E", "‖ΔD‖"), "the molecular HF console's columns")
         fd = steps[-1].cells[1]
-        self.assertEqual((fd.scale, fd.tolerance), ("log", 1e-5))
+        self.assertEqual((fd.scale, fd.tolerance), ("log", gate_defaults(SOLID2._qc)["gate_fd"]))
         self.assertAlmostEqual(steps[-1].value("Etotal"), steps[-1].energy)
         state = {c.title: c for c in steps[-1].cells if c.title in ("ρ_mix", "accel", "cfg")}
         self.assertEqual(set(state), {"ρ_mix", "accel", "cfg"})
@@ -381,7 +382,7 @@ class Solid2EndToEnd(unittest.TestCase):
         self.assertEqual(run.backend_name, "SOLID²")
         run.compute(on_step=steps.append)                       # capped: the deck path, not the answer (the library's GPW_Si gates)
         self.assertEqual([r.iteration for r in steps], [1, 2])
-        self.assertEqual(steps[0].titles[:3], ("Etotal", "[F,D]", "ΔE/E"), "the periodic console's columns")
+        self.assertEqual(steps[0].titles[:4], ("Etotal", "[F,D]", "[F,D]max", "ΔE/E"), "the periodic console's columns")
         # a cell whose stated electron count is not its valence sum: the setup refuses it, in its own words, before any SCF
         bad = RunSpec.from_dict(spec.to_dict() | {"accuracy": {"kmesh": [1, 1, 1], "representation": {
             "basis": "sipp_sr", "solid2": {"deck": {"solid": {"densityEcut": 20.0, "Nelec": 7}}}}}})

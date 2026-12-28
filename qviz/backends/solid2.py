@@ -39,6 +39,7 @@ SCF); a crystal's density and spin density are sampled (SolidRun.field, over the
 from __future__ import annotations
 
 import contextlib
+import functools
 import json
 import os
 import pathlib
@@ -116,6 +117,32 @@ DIIS_KNOBS = {"diis_depth": ("diis_depth", 0), "diis_sv_tol": ("diis_sv_tol", 0.
 
 #: minDrho gates the density-change column whatever the Hamiltonian titles it (Δρ with a real-space quadrature, else ‖ΔD‖)
 _GATES = (("minFD", "[F,D]"), ("minDrho", "density change"), ("minDE", "ΔE"), ("minDFD", "Δ[F,D]"))
+
+
+#: a crystal that is only ever RESOLVED (never converged): a small cell, for the defaults it reads back
+_DEFAULTS_DECK = {"schema": 2, "kmesh": [1, 1, 1], "basis": {"data": "SIPP_SR"}, "solid": {"densityEcut": 20.0},
+                  "structure": {"lattice": {"vectors_bohr": [[0, 5.13, 5.13], [5.13, 0, 5.13], [5.13, 5.13, 0]]},
+                                "atoms": [{"el": "Si", "frac": [0, 0, 0]}, {"el": "Si", "frac": [0.25, 0.25, 0.25]}]}}
+
+
+@functools.lru_cache(maxsize=None)
+def gate_defaults(qc) -> Optional[dict]:
+    """What an unstated SCF gate IS, by the spec's keys (gate_fd, ...): a threshold or "off", read from the library's own resolved deck
+    (SCFParams' defaults, which a molecule, an atom and a crystal share).  None when the library cannot be asked: the GUI then names no
+    number.  It builds a small crystal (0.5 s) and files a run record, so the FIRST call belongs before any run or Build (the Setup
+    panel's constructor); the answer is kept, being fixed for a built library."""
+    if qc is None or not hasattr(qc, "SolidRun"):
+        return None
+    fresh = qc.report() == "{}"
+    try:
+        scf = json.loads(qc.SolidRun(json.dumps(_DEFAULTS_DECK)).resolved())["scf"]
+        return {key: scf[deck_key] for key, deck_key in solid2_deck.DECK_GATES}
+    except Exception as e:                            # noqa: BLE001 -- a readout, never a crash at start-up
+        print(f"[gates] the library's default SCF gates could not be read: {e}")
+        return None
+    finally:
+        if fresh:
+            qc.clear_report()                         # this question is no run of the user's
 
 
 def _gates_run(record: dict) -> Optional[str]:
@@ -476,7 +503,7 @@ class Solid2Backend:
             "Ladder → GDM": ("default (|ΔE/E| < 1e-6)" if native["ladder_switch_at"] < 0 else "on stall only"
                              if native["ladder_switch_at"] == 0 else f"|ΔE/E| < {native['ladder_switch_at']:g}"),
             "DIIS": (f"depth {native['diis_depth'] or 'default (4)'}, SV floor {native['diis_sv_tol'] or 'default (off; relative 1e-4)'}, "
-                     f"engages below [F,D] {native['diis_engage_fd'] or 'default (Z-scaled)'}"),
+                     f"engages below [F,D]max {native['diis_engage_fd'] or 'default (Z-scaled)'}"),
             "MOM": (f"on, reference captured at iteration {native['mom_start'] or 'default (10)'}" if native["mom"] else "off"),
         }
         return Job(NAME, spec, native=native, resolved=resolved)

@@ -28,7 +28,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from . import basisinfo, basismenu, basisusage, bse, cacheinfo, geometry, gridinfo, materials, molecules, policyinfo, seedinfo, states, stationarity, symmetry
 from .backends import solid2_deck
 from .backends.base import BackendRegistry, code_block, data_structure
-from .backends.solid2 import mesh_for
+from .backends.solid2 import gate_defaults, mesh_for
 from .draft import Edit, SpecDraft
 from .backends import solid2_atom
 from .spec import RunSpec, SpecError
@@ -57,17 +57,18 @@ ENGAGE_FDS = ("default", "10", "1", "0.1", "0.01", "0.001")
 LADDER_INFO = ("Ladder: DIIS from the first iteration, handing off to GDM once |ΔE/E| falls below the switch-over "
                "(default 1e-6), or earlier if DIIS stalls (no progress for 5 iterations).  A molecule and a crystal read the "
                "same signal.  The DIIS rows set its DIIS rung.")
-#: the convergence gates a run can state (accuracy.scf): key, label, what it measures.  Absent = the code's default.
-GATE_KNOBS = (("gate_fd", "[F,D] below", "the worst irrep's orbital gradient [F,D] (the facade's default 1e-5)"),
+#: the convergence gates a run can state (accuracy.scf): key, label, what it measures.  Absent = the library's default, which the panel
+#: READS (solid2.gate_defaults) and never repeats: a number written here drifted once (1e-5 shown, 2e-6 run).
+GATE_KNOBS = (("gate_fd", "[F,D] below", "the RMS orbital gradient per occupied orbital, over every block (the worst block's "
+                                        "own is the [F,D]max column, which this gate does not read)"),
               ("gate_drho", "Density change below", "the density change per electron: Δρ on the run's own quadrature, or ‖ΔD‖ on a "
-                                                    "run with none, such as HF -- the two are not comparable (default 1e-4)"),
-              ("gate_de", "|ΔE/E| below", "the relative total-energy change (default off): the physical gate when [F,D] and "
+                                                    "run with none, such as HF -- the two are not comparable"),
+              ("gate_de", "|ΔE/E| below", "the relative total-energy change: the physical gate when [F,D] and "
                                          "Δρ limit-cycle above a fit floor while the energy has settled"),
-              ("gate_dfd", "|Δ[F,D]| below", "the change in [F,D] between iterations (default off: a stagnation measure -- "
-                                            "it passes by accident when [F,D] stalls high)"))
+              ("gate_dfd", "|Δ[F,D]| below", "the change in [F,D]max, the worst block's, between iterations (a stagnation measure -- "
+                                            "it passes by accident when [F,D]max stalls high)"))
 GATE_CHOICES = ("off", "1e-3", "1e-4", "1e-5", "1e-6", "1e-7", "1e-8", "1e-9", "1e-10")
-#: what an unstated gate IS (SCFParams' defaults; a crystal's deck reads the same struct -- tests pin it to the resolved deck)
-GATE_DEFAULTS = {"gate_fd": 1e-5, "gate_drho": 1e-4, "gate_de": "off", "gate_dfd": "off"}
+GATE_UNKNOWN = "default"      # an unstated gate's text when the library cannot be asked what it is
 #: the "This run certifies" line when no gate on the density is on: the energy alone (qviz.stationarity)
 CERTIFIES_AMBER = "color: #9a6700; border: 1px solid #d4a72c; border-radius: 3px; padding: 3px"
 LEBEDEV_DEGREES = (5, 7, 9, 11, 15, 17, 19, 21, 23, 29, 31, 35, 41, 47)   # the library's Lebedev menu (13/25/27: excluded there)
@@ -126,6 +127,7 @@ class SetupPanel(QtWidgets.QWidget):
         the draft's Basis and Grids tabs read the newest run of the SAME spec when it has no Build of its own."""
         super().__init__(parent)
         self.draft, self.registry, self._qc, self._legs = draft, registry, qc, legs
+        self._gate_defaults = gate_defaults(qc) or {}     # asked here, before any run or Build can be under way
         self._pp_fitted_cache: dict = {}                  # elements -> the library's pseudopotentials answer (the set is fixed)
         self._serial = serial or (lambda fn: fn())
         self._runs = runs or (lambda: [])
@@ -404,12 +406,12 @@ class SetupPanel(QtWidgets.QWidget):
         for box, key, choices, tip in ((self.diis_sv, "diis_sv_tol", SV_TOLS, "DIIS drops history directions whose singular "
                                         "value falls below this: raise it if DIIS goes wild on a near-singular subspace"),
                                        (self.diis_engage, "diis_engage_fd", ENGAGE_FDS, "DIIS sits out (plain mixing) until "
-                                        "[F,D] falls below this, then engages")):
+                                        "[F,D]max, the worst block's, falls below this, then engages")):
             box.addItems(choices); box.setToolTip(tip)
             box.activated.connect(lambda _i, b=box, k=key: self._edit(
                 {"accuracy": {"scf": {k: None if b.currentIndex() == 0 else float(b.currentText())}}}, k))
         f.addRow("DIIS SV floor", self.diis_sv)
-        f.addRow("DIIS engages below [F,D]", self.diis_engage)
+        f.addRow("DIIS engages below [F,D]max", self.diis_engage)
         self.mix_box = QtWidgets.QComboBox(); self.mix_box.addItems(MIXERS)
         self.mix_box.setToolTip("The density mixer.  Auto: Pulay on D for a crystal without a Fock history, else linear; "
                                 "Kerker screens in G space (a crystal only); Pulay mixes a molecule's density matrix (state its depth)")
@@ -455,10 +457,11 @@ class SetupPanel(QtWidgets.QWidget):
         f.addRow("MOM reference at iteration", self.mom_start)
         self.gates: dict[str, QtWidgets.QComboBox] = {}
         for key, label, tip in GATE_KNOBS:
-            box = QtWidgets.QComboBox(); box.addItems(GATE_CHOICES)
+            box = QtWidgets.QComboBox(); box.addItems(self._gate_choices(key))
             box.setToolTip(f"Converged once every gate that is on is met.  This one: {tip}")
+            # a picked gate is STATED, the default's own value included: a later library default must not change what the user chose
             box.activated.connect(lambda i, k=key, b=box: self._edit({"accuracy": {"scf": {k:
-                None if (v := "off" if i == 0 else float(b.currentText())) == GATE_DEFAULTS[k] else v}}}, f"gate {k}"))
+                None if b.currentText() == GATE_UNKNOWN else "off" if i == 0 else float(b.currentText())}}}, f"gate {k}"))
             f.addRow(label, box)
             self.gates[key] = box
         # what the gates that are on certify (OpenWork "GUI: teach the difference between ENERGY convergence and STATIONARITY")
@@ -1104,20 +1107,28 @@ class SetupPanel(QtWidgets.QWidget):
                 box.addItem(f"{v:g}"); i = box.count() - 1
             box.setCurrentIndex(i)
         for key, box in self.gates.items():
-            v = scf.get(key, GATE_DEFAULTS[key])
-            i = 0 if v == "off" else box.findText(_sci(v))
+            d = self._gate_defaults.get(key, GATE_UNKNOWN)
+            v = scf.get(key, d)
+            text = v if isinstance(v, str) else _sci(v)
+            i = box.findText(text)
             if i < 0:
-                box.addItem(_sci(v)); i = box.count() - 1
+                box.addItem(text); i = box.count() - 1
             box.setCurrentIndex(i)
-            d = GATE_DEFAULTS[key]
-            box.setToolTip(box.toolTip().split("  [")[0] + f"  [default {d if d == 'off' else _sci(d)}"
+            box.setToolTip(box.toolTip().split("  [")[0]
+                           + ("  [the library's default" if d == GATE_UNKNOWN else f"  [default {d if d == 'off' else _sci(d)}")
                            + ("; stated" if key in scf else "") + "]")
-        text, energy_only = stationarity.certifies({k: scf.get(k, d) for k, d in GATE_DEFAULTS.items()})
+        text, energy_only = stationarity.certifies({k: scf.get(k, self._gate_defaults.get(k, GATE_UNKNOWN)) for k, _, _ in GATE_KNOBS})
         self.certifies.setText(text)
         self.certifies.setStyleSheet(CERTIFIES_AMBER if energy_only else "")
         self.mom_check.setChecked(bool(scf.get("mom")))
         self.mom_start.setValue(int(scf.get("mom_start") or 0))
         self._scf_form.setRowVisible(self.mom_start, bool(scf.get("mom")))
+
+    def _gate_choices(self, key: str) -> list[str]:
+        """GATE_CHOICES with the library's default for `key` in its place, so it can be picked (and so stated) like any other."""
+        d = self._gate_defaults.get(key, "off")
+        rest = set(GATE_CHOICES[1:]) | (set() if d == "off" else {_sci(d)})
+        return [GATE_CHOICES[0]] + sorted(rest, key=float, reverse=True)
 
     # -- back ends ----------------------------------------------------------------
     # -- the basis: shipped files and the downloaded ones (qviz.bse) ------------------------------------------

@@ -19,14 +19,14 @@ from qviz.scfresults import last_scf_result, pilot_iterations
 #: the Setup panel's "?" beside the gates: one paragraph
 HELP_TEXT = (
     "<b>Energy convergence is not stationarity.</b>  An SCF can stop on three kinds of gate.  <b>|ΔE/E|</b> watches the total "
-    "energy settle.  <b>[F,D]</b> (the orbital gradient: the commutator of the Fock and density matrices) and the <b>density "
+    "energy settle.  <b>[F,D]</b> (the RMS orbital gradient per occupied orbital, from the commutator of the Fock and density matrices) and the <b>density "
     "change</b> (Δρ, or ‖ΔD‖ without a quadrature) watch the density itself stop moving.  The energy is variational, so its error "
     "is SECOND order in the density's: a density that is still visibly wrong can give an energy right to your ε.  Measured here: "
     "β-MnO₂ settled 84 µHa high while its energy audits read |dE| 1.5e-7, and NaF at Γ read [ΔH,D] 3e-3 with a correct "
     "energy.  So a run converged on the energy alone certifies THE ENERGY.  Anything that needs a stationary density does not "
     "follow from it: forces and stress (first order in the density error), a GDM or exact restart from the saved state, and "
-    "properties read off the density or the orbitals (moments, charges, levels).  For those, keep the [F,D] gate on (default "
-    "1e-5) or tighten it.")
+    "properties read off the density or the orbitals (moments, charges, levels).  For those, keep the [F,D] gate on, "
+    "or tighten it.")
 
 _DENSITY_PREFIXES = ("Δρ", "‖ΔD")   # the density-change column's title is the Hamiltonian's DeltaRhoLabel
 
@@ -46,16 +46,22 @@ def _is_stationarity(name: str) -> bool:
 def certifies(gates: dict) -> tuple[str, bool]:
     """What a run with these gates certifies once it converges: (text, energy_only).
 
-    `gates` maps the Setup panel's keys (gate_fd, gate_drho, gate_de, gate_dfd) to a threshold or "off" -- the RESOLVED
-    values, defaults filled in.  energy_only is True when no gate on the density is on (the panel shows the line amber)."""
+    `gates` maps the Setup panel's keys (gate_fd, gate_drho, gate_de, gate_dfd) to a threshold, "off", or "default" (the
+    library's, when it could not be asked for the number) -- the RESOLVED values, defaults filled in.  energy_only is True when
+    no gate on the density is on (the panel shows the line amber)."""
     def on(k):
         v = gates.get(k, "off")
-        return None if v in (None, "off") else float(v)
+        return None if v in (None, "off") else v if v == "default" else float(v)
+
+    def held_at(name, v):
+        return f"{name} at the library's default" if v == "default" else f"{name} < {_sci(v)}"
     fd, drho, de = on("gate_fd"), on("gate_drho"), on("gate_de")
     if fd is not None or drho is not None:
-        held = " and ".join(s for s in ((f"[F,D] < {_sci(fd)}" if fd is not None else ""),
-                                        (f"Δρ < {_sci(drho)}" if drho is not None else "")) if s)
+        held = " and ".join(s for s in ((held_at("[F,D]", fd) if fd is not None else ""),
+                                        (held_at("Δρ", drho) if drho is not None else "")) if s)
         return (f"a stationary density ({held}): the energy AND the forces, a GDM restart, properties", False)
+    if de == "default":
+        return ("at most the ENERGY: no gate on the density is on, so forces, restarts and properties are not certified", True)
     if de is not None:
         return (f"the ENERGY to {_sci(de)} only: the density may not be stationary, so forces, restarts and properties are "
                 "not certified", True)
