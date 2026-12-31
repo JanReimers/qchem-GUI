@@ -15,7 +15,6 @@ This mirrors what the real app would persist after an SCF.
 from __future__ import annotations
 
 import json
-import math
 import datetime as _dt
 import numpy as np
 import h5py
@@ -50,7 +49,10 @@ def save(path: str, *, title: str, backend: str,
         if scf:
             titles = list(dict.fromkeys(c.title for s in scf for c in s.cells))   # the union, in first-seen order
             cell = {c.title: c for s in scf for c in s.cells}
-            d = h.create_dataset("scf", data=np.array([[s.iteration, s.energy] + [s.value(t) for t in titles] for s in scf]))
+            values = [[s.value(t) for t in titles] for s in scf]
+            d = h.create_dataset("scf", data=np.array([[s.iteration, s.energy] + [0.0 if v is None else v for v in row]
+                                                       for s, row in zip(scf, values)], float))
+            h.create_dataset("scf_has_value", data=np.array([[v is not None for v in row] for row in values], bool))   # the zeros above that are no number
             d.attrs.update(titles=json.dumps(titles), scales=json.dumps([cell[t].scale for t in titles]),
                            units=json.dumps([cell[t].unit for t in titles]))
 
@@ -74,16 +76,21 @@ def load(path: str) -> dict:
                 name=d.attrs["display_name"], values=d[:],
                 origin=tuple(d.attrs["origin"]), spacing=tuple(d.attrs["spacing"]),
                 signed=bool(d.attrs["signed"]))
-        out["scf"] = _scf_rows(h["scf"]) if "scf" in h else None
+        out["scf"] = _scf_rows(h["scf"], h["scf_has_value"][:] if "scf_has_value" in h else None) if "scf" in h else None
         out["viewstate"] = json.loads(h["viewstate"].attrs.get("json", "{}"))
     return out
 
 
-def _scf_rows(d) -> list[SCFRow]:
-    """/scf back into SCFRows (numbers only: the printed text is not stored)."""
+def _scf_rows(d, has_value) -> list[SCFRow]:
+    """/scf back into SCFRows (numbers only: the printed text is not stored).  `has_value`: which cells hold a number; None for a
+    file written before 2026-12-31, which said it with a NaN."""
     titles, scales, units = (json.loads(d.attrs[k]) for k in ("titles", "scales", "units"))
-    return [SCFRow(int(r[0]), float(r[1]), tuple(SCFCell(t, float(v), s, unit=u) for t, s, u, v in zip(titles, scales, units, r[2:])))
-            for r in d[:]]
+    table = d[:]
+    if has_value is None:
+        has_value = ~np.isnan(table[:, 2:])
+    return [SCFRow(int(r[0]), float(r[1]), tuple(SCFCell(t, float(v) if known else None, s, unit=u)
+                                                 for t, s, u, v, known in zip(titles, scales, units, r[2:], has)))
+            for r, has in zip(table, has_value)]
 
 
 # --------------------------------------------------------------------------
@@ -106,9 +113,9 @@ def save_workspace(path: str, ws) -> None:
         g = h.create_group("runs")
         for i, r in enumerate(ws.runs):
             rg = g.create_group(f"run{i:03d}")
-            rg.attrs.update(spec=r.spec.to_json(), backend=r.backend_name,
-                            energy=(float(r.energy) if r.energy is not None else np.nan),
-                            status=r.status.value, error=r.error or "")
+            rg.attrs.update(spec=r.spec.to_json(), backend=r.backend_name, status=r.status.value, error=r.error or "")
+            if r.energy is not None:
+                rg.attrs["energy"] = float(r.energy)
             if r.view:
                 rg.attrs["view"] = json.dumps(r.view)
             if r.result is not None and r.status.value in ("ready", "failed"):
@@ -169,7 +176,7 @@ def _result_dict(r) -> dict:
             "levels": r.levels, "resolved": r.resolved, "provenance": r.provenance, "record": r.record,
             "state_file": r.state_file,
             "scf": [{"iteration": s.iteration, "energy": s.energy,
-                     "cells": [{"title": c.title, "value": None if math.isnan(c.value) else c.value, "scale": c.scale,
+                     "cells": [{"title": c.title, "value": c.value, "scale": c.scale,
                                 "text": c.text, "tolerance": c.tolerance, "unit": c.unit} for c in s.cells]}
                     for s in r.scf]}
 
@@ -177,7 +184,7 @@ def _result_dict(r) -> dict:
 def _result_from(d: dict, spec):
     from .backends.base import Result, data_structure
     scf = [SCFRow(s["iteration"], s["energy"],
-                  tuple(SCFCell(c["title"], math.nan if c["value"] is None else c["value"], c["scale"], c["text"],
+                  tuple(SCFCell(c["title"], c["value"], c["scale"], c["text"],
                                 c["tolerance"], c["unit"]) for c in s["cells"])) for s in d["scf"]]
     return Result(converged=d["converged"], energy_Ha=d["energy_Ha"], structure=data_structure(spec), scf=scf,
                   levels=d["levels"], polarized=d["polarized"], resolved=d["resolved"], provenance=d["provenance"],

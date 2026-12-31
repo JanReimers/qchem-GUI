@@ -44,7 +44,6 @@ import json
 import os
 import pathlib
 import sys
-import math
 import threading
 from typing import Optional
 
@@ -623,7 +622,8 @@ class Solid2Backend:
 
         def step(it, E, cells):
             # the lib's IterationRow, cell for cell: the console's columns, titles, printed text, gates and scales
-            s = SCFRow(it, E, tuple(SCFCell(title, math.nan if title in _TABLE_ONLY else value, scale, text, tol)
+            # (a module built before 2026-12-31 says "no number" with a NaN: value != value)
+            s = SCFRow(it, E, tuple(SCFCell(title, None if title in _TABLE_ONLY or value != value else value, scale, text, tol)
                                     for title, value, text, tol, scale in cells))
             steps.append(s)
             while job.snapshots and "sample" in live:   # a live snapshot: the compute thread, between iterations (the safe point)

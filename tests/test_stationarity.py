@@ -2,7 +2,6 @@
 
     .venv/bin/python -m unittest tests.test_stationarity
 """
-import math
 import unittest
 from types import SimpleNamespace
 
@@ -63,7 +62,7 @@ class Verdict(unittest.TestCase):
         rows = [SCFRow(7, -76.0, (SCFCell("Etotal", -76.0), SCFCell("[F,D]", 2.5e-3, "log"),
                                   SCFCell("ΔE/E", 1e-11, "log", tolerance=1e-9), SCFCell("Δρ", 1e-5, "log")))]
         self.assertEqual(stationarity.verdict(run(rows=rows)), ("Converged on energy only: last [F,D] = 2.5e-3 (not gated)", True))
-        rows = [SCFRow(7, -76.0, (SCFCell("[F,D]", 2e-6, "log", tolerance=1e-5), SCFCell("ΔE/E", math.nan, "log")))]
+        rows = [SCFRow(7, -76.0, (SCFCell("[F,D]", 2e-6, "log", tolerance=1e-5), SCFCell("ΔE/E", None, "log")))]
         self.assertEqual(stationarity.verdict(run(rows=rows)), ("Stationary: [F,D] 2e-6 < 1e-5", False))
 
     def test_no_claim_for_an_unconverged_run_or_a_code_without_gates(self):

@@ -25,7 +25,6 @@ the resolved settings.
 """
 from __future__ import annotations
 
-import math
 import os
 import pathlib
 import re
@@ -318,7 +317,7 @@ class Cp2kTail:
                 except ValueError:
                     return
                 s = SCFRow(len(self.steps) + 1, E, (
-                    SCFCell("Update method", math.nan, text=m.group(2)),
+                    SCFCell("Update method", None, text=m.group(2)),
                     SCFCell("Time", t, unit="s"),
                     SCFCell("Convergence", conv, "log", m.group(4)),     # CP2K's max density-matrix change
                     SCFCell("Total energy", E, text=m.group(5)),

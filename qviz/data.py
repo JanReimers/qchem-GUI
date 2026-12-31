@@ -11,7 +11,6 @@ Design rules (mirrors CLAUDE.md "expose high-level answers, not internals"):
 """
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass, field
 from typing import Optional
 import numpy as np
@@ -79,7 +78,7 @@ class SCFCell:
     `Convergence`, pw.x's `estimated scf accuracy`, ABINIT's `residm`) -- never a cross-code synonym.  Mirrors the
     lib's IterationCell (SCFIterator.C), so SOLID²'s row crosses the bridge one-to-one."""
     title: str
-    value: float                   # NaN: no number this iteration (the console's "----"), or a text-only column
+    value: Optional[float]         # None: no number this iteration (the console's "----"), or a text-only column
     scale: str = "linear"          # "log": a convergence measure, drawn as |value| on a log axis
     text: str = ""                 # the cell as the code printed it ("" -> formatted from value)
     tolerance: Optional[float] = None   # the gate this column is held to, when the code states one
@@ -88,7 +87,7 @@ class SCFCell:
     def shown(self) -> str:
         if self.text:
             return self.text
-        if math.isnan(self.value):
+        if self.value is None:
             return "----"
         return f"{self.value:.2e}" if self.scale == "log" else f"{self.value:.10g}"
 
@@ -101,9 +100,9 @@ class SCFRow:
     energy: float                  # total energy (hartree)
     cells: tuple[SCFCell, ...]
 
-    def value(self, title: str) -> float:
-        """The cell titled `title`'s value; NaN when this row has no such column."""
-        return next((c.value for c in self.cells if c.title == title), math.nan)
+    def value(self, title: str) -> Optional[float]:
+        """The cell titled `title`'s value; None when this row has no such column or the cell has no number."""
+        return next((c.value for c in self.cells if c.title == title), None)
 
     @property
     def titles(self) -> tuple[str, ...]:

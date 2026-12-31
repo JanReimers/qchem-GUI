@@ -84,7 +84,7 @@ def gates_of(result) -> Optional[list[dict]]:
     for c in rows[-1].cells:
         if not (_is_stationarity(c.title) or c.title in ("ΔE/E", "Δ[F,D]")):
             continue
-        last = abs(c.value) if c.value == c.value else None
+        last = abs(c.value) if c.value is not None else None
         met = None if c.tolerance is None or last is None else last < c.tolerance
         out.append({"name": c.title, "threshold": c.tolerance, "last": last, "met": met})
     return out

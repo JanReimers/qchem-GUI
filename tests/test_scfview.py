@@ -3,11 +3,11 @@ table alongside; and the SCF rows' project round trip.
 
     QT_QPA_PLATFORM=offscreen .venv/bin/python -m unittest tests.test_scfview
 """
-import math
 import os
 import tempfile
 import unittest
 
+import h5py
 import numpy as np
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -66,7 +66,7 @@ class TheView(unittest.TestCase):
         self.assertEqual(logy, {"Time": False, "Convergence": True, "Total energy": False, "Change": True})
 
     def test_a_log_column_plots_magnitudes_and_drops_what_a_log_axis_cannot_draw(self):
-        rows = [SCFRow(i, -1.0, (SCFCell("ΔE/E", x, "log"),)) for i, x in enumerate((-1e-2, 0.0, math.nan, 3e-5), 1)]
+        rows = [SCFRow(i, -1.0, (SCFCell("ΔE/E", x, "log"),)) for i, x in enumerate((-1e-2, 0.0, None, 3e-5), 1)]
         self.assertEqual(column_xy(rows, "ΔE/E", log=True), ([1, 4], [1e-2, 3e-5]))
 
     def test_the_first_convergence_measure_is_shown_until_the_user_picks(self):
@@ -83,7 +83,7 @@ class TheView(unittest.TestCase):
 
     def test_a_column_that_first_reads_dashes_gets_its_tab_when_a_number_arrives(self):
         v = SCFView()
-        v.add_row(SCFRow(1, -1.0, (SCFCell("Etotal", -1.0), SCFCell("Δρ", math.nan))))   # the console's "----"
+        v.add_row(SCFRow(1, -1.0, (SCFCell("Etotal", -1.0), SCFCell("Δρ", None))))   # the console's "----"
         self.assertEqual(v.tabs.count(), 1)
         self.assertEqual(v.table.item(0, 2).text(), "----")
         v.add_row(SCFRow(2, -1.1, (SCFCell("Etotal", -1.1), SCFCell("Δρ", 1e-3, "log"))))
@@ -106,6 +106,22 @@ class TheProjectFile(unittest.TestCase):
         self.assertEqual([c.scale for c in back[1].cells], [c.scale for c in rows[1].cells])
         self.assertAlmostEqual(back[2].value("Convergence"), 9e-8)
         self.assertAlmostEqual(back[2].energy, rows[2].energy)
+
+    def test_a_cell_with_no_number_comes_back_without_one(self):
+        rows = [SCFRow(1, -1.0, (SCFCell("Etotal", -1.0), SCFCell("Δρ", None, "log"))),
+                SCFRow(2, -1.1, (SCFCell("Etotal", -1.1), SCFCell("Δρ", 0.0, "log")))]
+        with tempfile.TemporaryDirectory() as d:
+            project.save(f"{d}/p.h5", title="t", backend="SOLID²", scf=rows,
+                         structure=Structure(symbols=["Si"], positions=np.zeros((1, 3)), numbers=np.array([14])))
+            with h5py.File(f"{d}/p.h5", "r") as h:
+                self.assertFalse(np.isnan(h["scf"][:]).any(), "no NaN reaches the file")
+            back = project.load(f"{d}/p.h5")["scf"]
+            self.assertEqual([r.value("Δρ") for r in back], [None, 0.0])
+            with h5py.File(f"{d}/p.h5", "a") as h:              # a file written before 2026-12-31: no mask, a NaN in the table
+                del h["scf_has_value"]
+                h["scf"][0, 3] = np.nan
+            back = project.load(f"{d}/p.h5")["scf"]
+            self.assertEqual([r.value("Δρ") for r in back], [None, 0.0])
 
 
 if __name__ == "__main__":

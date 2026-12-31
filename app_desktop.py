@@ -1202,8 +1202,8 @@ class MainWindow(QtWidgets.QMainWindow):
             if run is not None and run.trap is not None:
                 self._show_trap(run.trap, run)
         else:
-            rows = self.scf_view.rows; n = len(rows); e = rows[-1].energy if n else float("nan")
-            self._log(f"✔ converged in {n} iterations,  E = {e:.8f} Ha")
+            rows = self.scf_view.rows; n = len(rows)
+            self._log(f"✔ converged in {n} iterations" + (f",  E = {rows[-1].energy:.8f} Ha" if n else ""))
 
     def _save_workspace(self):
         from qviz import project

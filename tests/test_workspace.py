@@ -11,7 +11,6 @@ the READY-flow cases converge water HF/dzvp (~0.1 s); anything costlier is cappe
 import os as _os, tempfile as _tempfile
 _os.environ.setdefault("QCHEM_GUI_STATES", _tempfile.mkdtemp(prefix="qchem-gui-states-"))   # saved SCF states: never ~
 import json
-import math
 import os
 import pathlib
 import subprocess
@@ -346,7 +345,7 @@ class Solid2EndToEnd(unittest.TestCase):
         self.assertAlmostEqual(steps[-1].value("Etotal"), steps[-1].energy)
         state = {c.title: c for c in steps[-1].cells if c.title in ("ρ_mix", "accel", "cfg")}
         self.assertEqual(set(state), {"ρ_mix", "accel", "cfg"})
-        self.assertTrue(all(math.isnan(c.value) for c in state.values()), "solver STATE is table-only: no number to plot")
+        self.assertTrue(all(c.value is None for c in state.values()), "solver STATE is table-only: no number to plot")
         self.assertTrue(state["ρ_mix"].text.strip() and state["accel"].text.strip(), "the printed text is kept")
         capped = self.ws().add_run(water(accuracy=Accuracy(representation={"basis": "dzvp"}, scf={"max_iter": 2})))
         self.assertIs(capped.status, RunStatus.FAILED)

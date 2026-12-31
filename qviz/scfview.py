@@ -30,7 +30,7 @@ def _axis_label(c: SCFCell) -> str:
 
 def column_xy(rows: list[SCFRow], title: str, log: bool) -> tuple[list[int], list[float]]:
     """The (iteration, value) points of one column; a log column drops the points a log axis cannot draw."""
-    pts = [(r.iteration, abs(v) if log else v) for r in rows if not math.isnan(v := r.value(title))]
+    pts = [(r.iteration, abs(v) if log else v) for r in rows if (v := r.value(title)) is not None]
     if log:
         pts = [(i, v) for i, v in pts if v > 0]
     return [i for i, _ in pts], [v for _, v in pts]
@@ -41,7 +41,7 @@ PASS_GREEN = "#3fb950"
 
 def meets(c: SCFCell) -> bool:
     """Does this cell's value pass its column's gate?  The iterator's own test, |value| < gate (an ungated column never does)."""
-    return c.tolerance is not None and c.tolerance > 0 and not math.isnan(c.value) and abs(c.value) < c.tolerance
+    return c.tolerance is not None and c.tolerance > 0 and c.value is not None and abs(c.value) < c.tolerance
 
 
 class SCFView(QtCore.QObject):
@@ -81,7 +81,7 @@ class SCFView(QtCore.QObject):
             if c.title not in self._cells:
                 self._cells[c.title] = c
                 self._add_column(c)
-            if c.title not in self._curves and not math.isnan(c.value):
+            if c.title not in self._curves and c.value is not None:
                 self._add_tab(self._cells[c.title])
         for title, curve in self._curves.items():
             curve.setData(*column_xy(self.rows, title, self._cells[title].scale == "log"))
