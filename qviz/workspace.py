@@ -40,6 +40,7 @@ class Run:
         self.backend = backend
         self.status: RunStatus = RunStatus.PENDING
         self.error: Optional[str] = None
+        self.trap = None                  # why it FAILED, when an invalid operation ended it (qviz.traps.TrapReport)
         self.job: Optional[Job] = None
         self.result: Optional[Result] = None
         self._cache: dict = {}
@@ -138,6 +139,7 @@ class Run:
         SCF live.  Any failure (a refused capability, a throw in the code) becomes the FAILED state."""
         self.status = RunStatus.RUNNING
         self.error = None
+        self.trap = None
         self._restored = False
         self._notify()
         live = [False]
@@ -165,6 +167,7 @@ class Run:
         except Refused as e:             # the code refused: a failed Result keeps its record (policy rows), saved with the run
             self.result = Result(converged=False, energy_Ha=None, structure=data_structure(self.spec), failure=str(e), record=e.record)
             self.error = str(e)
+            self.trap = getattr(e, "report", None)
             self.status = RunStatus.FAILED
         except Exception as e:           # noqa: BLE001 -- surface any back-end failure as a state
             self.error = str(e)

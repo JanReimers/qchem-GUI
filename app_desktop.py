@@ -42,6 +42,7 @@ from qviz import materials, molecules, states, stationarity
 from qviz.setup_panel import SetupPanel
 from qviz.backends.solid2 import _import_qchem_py
 from qviz.scfview import SCFView, export_column
+from qviz.trap_dialog import TrapDialog
 from qviz.bandsview import BandsView
 from qviz.agent.bridge import AgentBridge
 from qviz.agent.client import AnthropicClient, OfflinePlanner
@@ -238,6 +239,7 @@ class MainWindow(QtWidgets.QMainWindow):
                                 runs=lambda: self.ws.runs)
         self.setup.run_requested.connect(lambda spec, names: [self._add_spec(spec, n) for n in names])
         self.setup.refused.connect(lambda why: self.statusBar().showMessage(f"not applied: {why}"))
+        self.setup.build_trapped.connect(self._show_trap)
         self.setup.workspace_library_changed.connect(lambda path: setattr(self.ws, "materials", path))   # saved with the workspace
         self._setup_dock = self._dock("Setup", self.setup, QtCore.Qt.LeftDockWidgetArea)
 
@@ -1156,12 +1158,26 @@ class MainWindow(QtWidgets.QMainWindow):
         self.stop_btn.setEnabled(False); self.save_stop_btn.setEnabled(False)
         self.statusBar().showMessage(f"saving {run.summary}'s state at its next iteration, then stopping …")
 
+    def _show_trap(self, t, run=None):
+        """The modal popup for an invalid operation (qviz.traps): what, where, and a way on.  open(), not exec(): queued signals go on."""
+        self._trap_dialog = d = TrapDialog(t, self)
+        if run is not None:
+            d.restart_requested.connect(lambda: self._restart_trapped(run, t.state_file))
+        d.open()
+
+    def _restart_trapped(self, run, state_file):
+        self.setup.continue_from(run, state_file)
+        self._setup_dock.raise_()
+        self.statusBar().showMessage(f"the draft starts from {state_file}: look it over, then ▶ Run")
+
     def _on_compute_done(self, err):
-        self._live_run = None
+        run, self._live_run = self._live_run, None
         self.stop_btn.setEnabled(False); self.save_stop_btn.setEnabled(False)
         self.snap_btn.setEnabled(False)
         if err:
             self.statusBar().showMessage(f"compute failed: {err}"); self._log(f"✗ {err}")
+            if run is not None and run.trap is not None:
+                self._show_trap(run.trap, run)
         else:
             rows = self.scf_view.rows; n = len(rows); e = rows[-1].energy if n else float("nan")
             self._log(f"✔ converged in {n} iterations,  E = {e:.8f} Ha")

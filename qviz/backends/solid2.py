@@ -50,13 +50,13 @@ from typing import Optional
 
 import numpy as np
 
-from .. import states
+from .. import states, traps
 from ..scfresults import is_reference
 from ..capability import Capabilities, Capability
 from ..data import ScalarField, SCFCell, SCFRow, VectorField
 from ..spec import RunSpec
 from . import solid2_atom, solid2_deck
-from .base import FieldRef, Job, Refused, Result, RunStopped, StepSink, code_block, data_structure, shared_representation
+from .base import FieldRef, Job, Refused, Result, RunStopped, StepSink, Trapped, code_block, data_structure, shared_representation
 
 NAME = "SOLID²"
 
@@ -352,6 +352,7 @@ class Solid2Backend:
                 with self._threads(job.native):
                     built = self._qc.Calculator(**_calculator_args(job.native), build_only=True)
         except Exception as e:                                   # noqa: BLE001 -- the library's refusal, in its own words
+            self._raise_if_trapped(e, job, iterations=0, building=True)
             raise Refused(str(e), self._filed()) from e
         record = json.loads(self._qc.report())
         self._built = (_native_key(job.native), built, record)
@@ -513,14 +514,30 @@ class Solid2Backend:
         """Converge `job`, streaming its rows.  A library throw raises Refused with the record filed up to it."""
         if self._qc is None:
             raise RuntimeError(self._why_absent)
+        rows = 0
+
+        def counted(row):
+            nonlocal rows
+            rows += 1
+            if on_step:
+                on_step(row)
         try:
-            return self._solve(job, on_step)
+            return self._solve(job, counted)
         except (RunStopped, Refused):
             raise
         except Exception as e:                        # noqa: BLE001 -- the library's refusal, in its own words
+            self._raise_if_trapped(e, job, rows)
             raise Refused(str(e), self._filed()) from e
         finally:
             self._prior = {}
+
+    def _raise_if_trapped(self, e: Exception, job: Job, iterations: int, building: bool = False) -> None:
+        """Raise Trapped, with where it happened, when `e` is the library's InvalidOperation; else return."""
+        kind = getattr(self._qc, "InvalidOperation", None)           # absent in a qchem_py built before the trap
+        if kind is None or not isinstance(e, kind):
+            return
+        report = traps.read(e, self._qc.__file__, job.native, f"{job.spec.summary} · {NAME}", iterations, building)
+        raise Trapped(report, self._filed()) from e
 
     def _filed(self) -> dict:
         """The record so far: the runs the library filed, and the one it was in when it refused (still open).  A run refused

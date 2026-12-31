@@ -66,6 +66,13 @@ class Refused(RuntimeError):
         self.record = record
 
 
+class Trapped(Refused):
+    """The run (or its Build) was ended by an invalid floating-point operation; `report` (qviz.traps.TrapReport) says what and where."""
+    def __init__(self, report, record: dict):
+        super().__init__(f"an invalid floating-point operation was trapped {report.when}: {report.place}", record)
+        self.report = report
+
+
 @dataclass
 class Result:
     converged: bool

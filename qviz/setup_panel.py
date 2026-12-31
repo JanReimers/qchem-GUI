@@ -114,6 +114,7 @@ class SetupPanel(QtWidgets.QWidget):
     workspace_library_changed = QtCore.Signal(object)   # the workspace's materials library (a path, or None): the app stores it
     run_requested = QtCore.Signal(object, list)        # (spec, back-end names): the user's ▶ Run click
     refused = QtCore.Signal(str)                       # an edit the spec refused, and why
+    build_trapped = QtCore.Signal(object)              # a Build ended by an invalid operation (its TrapReport)
     _built = QtCore.Signal(str, object)                # (spec JSON, record | the exception): a Build finished
 
     def __init__(self, draft: SpecDraft, registry: BackendRegistry, qc=None,
@@ -568,10 +569,11 @@ class SetupPanel(QtWidgets.QWidget):
             self.draft.set(self._run.spec, "user", f"copied from run {self._run.summary}")
             self.show_run(None)
 
-    def continue_from(self, run) -> None:
-        """Into the draft: `run`'s spec, starting from its saved state -- pick another accelerator (or gates) and ▶ Run."""
+    def continue_from(self, run, state_file: Optional[str] = None) -> None:
+        """Into the draft: `run`'s spec, starting from its saved state -- pick another accelerator (or gates) and ▶ Run.  `state_file`:
+        that state instead (a trapped run saved none of its own)."""
         self.show_run(None)
-        self._continue_with(states.of(run), f"continue from run {run.summary}", base=run.spec)
+        self._continue_with(state_file or states.of(run), f"continue from run {run.summary}", base=run.spec)
         self.tabs.setCurrentIndex(self.tabs.indexOf(self._scf_form.parentWidget()))
 
     def _continue_with(self, state_file: Optional[str], why: str, base: Optional[RunSpec] = None) -> None:
@@ -1465,6 +1467,8 @@ class SetupPanel(QtWidgets.QWidget):
         self._builds[key] = got
         self._render()                                # Basis + Grids read the build run's record
         self._update_add_label()
+        if getattr(got, "report", None) is not None:
+            self.build_trapped.emit(got.report)
 
     def ticked(self) -> list[str]:
         return [n for n, cb in self.be_checks.items() if cb.isEnabled() and cb.isChecked()]
