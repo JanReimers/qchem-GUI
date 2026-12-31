@@ -80,9 +80,12 @@ class Run:
 
     @property
     def fields_why_not(self) -> Optional[str]:
-        """A REOPENED run's 3D fields: None when they are drawn from its saved state (the back end's fields_from_state), else
-        why not (its state file is gone, its back end keeps none) -- then only a recompute brings them back."""
-        return self._fields_why_not if self._restored else None
+        """Why this run's 3D fields cannot be drawn (None: they can): a REOPENED run whose saved state is gone (or whose back end keeps
+        none), or a run whose calculation was let go for a newer one and left no saved state.  Only a recompute brings them back."""
+        if self._restored:
+            return self._fields_why_not
+        gone = self.result.fields_gone if self.result is not None else None
+        return gone() if gone is not None else None
 
     def restore(self, result, status: "RunStatus", error: Optional[str]) -> None:
         """Take a saved result (workspace reopen): no compute.  A ready run whose saved state is still on disk gets its 3D
@@ -110,6 +113,15 @@ class Run:
         if self.status is not RunStatus.RUNNING:
             return "the run is not running"
         return None if self._post("save_and_stop") else f"{self.backend_name} offers no save-and-stop for this run"
+
+    def end_now(self) -> bool:
+        """End the running solve at once, whatever it is doing; it settles FAILED, "stopped by the user".  False when its back end cannot
+        (it runs inside this process).  Safe from any thread."""
+        end = self.job.control.get("end") if self.status is RunStatus.RUNNING and self.job is not None else None
+        if end is None:
+            return False
+        end()
+        return True
 
     def _post(self, kind: str) -> bool:
         """Post `kind` through the running job's run control; False when there is none (or it refused)."""

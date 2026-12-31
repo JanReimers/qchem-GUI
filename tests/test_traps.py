@@ -14,7 +14,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6 import QtWidgets                                     # noqa: E402
 
 from qviz import traps                                            # noqa: E402
-from qviz.backends import FakeBackend, default_registry                             # noqa: E402
+from qviz.backends import FakeBackend, Solid2Backend                                # noqa: E402
 from qviz.backends.base import Trapped                            # noqa: E402
 from qviz.backends.solid2 import _import_qchem_py                 # noqa: E402
 from qviz.trap_dialog import TrapDialog                           # noqa: E402
@@ -137,7 +137,7 @@ class TheLibrary(unittest.TestCase):
             if len(rows) == 2:
                 libm.feenableexcept(1)                             # FE_INVALID
                 libm.sqrt(-1.0)
-        run = Run(water(), default_registry().get("SOLID²"))
+        run = Run(water(), Solid2Backend())             # the recording form, in this process; a worker's: tests/test_worker.py
         run.compute(on_step=plant)
         self.assertIs(run.status, RunStatus.FAILED)
         self.assertIsNotNone(run.trap, run.error)

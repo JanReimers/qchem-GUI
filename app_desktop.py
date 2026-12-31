@@ -270,7 +270,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.scf_log = QtWidgets.QPlainTextEdit(); self.scf_log.setReadOnly(True)
         self.scf_log.setFont(QtGui.QFont("monospace")); self.scf_log.setMaximumBlockCount(500)
         self.output.addTab(self.scf_log, "SCF log")
-        self.stop_btn = QtWidgets.QPushButton("■ Stop"); self.stop_btn.setEnabled(False)
+        self.stop_btn = QtWidgets.QPushButton(self._STOP); self.stop_btn.setEnabled(False)
         self.stop_btn.setToolTip("Stop the running SCF at its next iteration (an external code's process is terminated)")
         self.stop_btn.clicked.connect(self._stop_live_run)
         # SAVE & STOP (lane G 2026-12-12, the library's run control): the code saves its state at its next SCF iteration and stops,
@@ -448,7 +448,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def _on_compute_started(self, run):
         self.scf_view.clear()                         # fresh convergence trace for this run
         self._live_run = self._scf_shown = run
-        self.stop_btn.setEnabled(True)
+        self.stop_btn.setText(self._STOP); self.stop_btn.setEnabled(True)
         self.save_stop_btn.setEnabled(run.backend_name == "SOLID²")   # run control: SOLID²'s bridge (another back end says why not)
         why = getattr(run.backend, "why_no_snapshot", lambda s: "this code offers no live snapshot")(run.spec)
         self.snap_btn.setEnabled(why is None)
@@ -763,10 +763,6 @@ class MainWindow(QtWidgets.QMainWindow):
         run = self.ws.selected
         if run is None or not run.is_ready:
             return None, None, None, None
-        if run.fields_why_not:                   # reopened from a file, and its saved state cannot draw it
-            self.statusBar().showMessage(f"{run.summary}: reopened from the workspace file, and {run.fields_why_not} -- "
-                                         "right-click it → Recompute to see its 3D fields")
-            return None, None, None, None
         other = self._partner()
         if other is not None and not self.split_on.isChecked():   # Δρ mode (single view)
             return (run, (id(run), "drho", id(other)),
@@ -835,12 +831,21 @@ class MainWindow(QtWidgets.QMainWindow):
             self._render_field(None, None); return
         if key in self._fld_cache:           # already sampled -> render immediately (slider drags land here)
             self._render_field(self._fld_cache[key], struct); return
+        for r in (run, self._partner() if key[1] == "drho" else None):
+            if r is not None and r.fields_why_not:    # never an empty picture: the atoms, and why there is nothing round them
+                note = self._gone_text(r)
+                self._render_field(None, struct, note=note)
+                self.statusBar().showMessage(note.replace("\n", " ")); return
         # cache miss: the n^3 sample runs OFF the GUI thread (a molecule's ~2 s; a crystal's 80³ cell can take tens of seconds,
         # user 2026-11-12: "The wires just appeared").  Meanwhile the atoms show under a "sampling …" overlay with its elapsed
         # time, and the controls that only shape a field are greyed until it arrives.
         self._start_sample(key, sampler)
         self._render_field(None, struct, sampling_key=key)
         self.statusBar().showMessage("sampling the field … (window stays responsive)")
+
+    @staticmethod
+    def _gone_text(run) -> str:
+        return f"{run.summary}: no 3D fields,\n{run.fields_why_not}.\nRight-click the run → Recompute to see them."
 
     def _start_sample(self, key, sampler):
         """Sample `key` off the GUI thread, unless it is already in flight (then its one result serves every waiter)."""
@@ -882,7 +887,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if cur_key != key:
             return
         if err:
-            self._render_field(None, cur_struct)     # drop the overlay: nothing is coming
+            self._render_field(None, cur_struct, note=f"no picture: {err}")     # drop the overlay: nothing is coming
             self.statusBar().showMessage(f"field sampling failed: {err}"); return
         f = self._fld_cache.get(key)
         if f is None and key[1] == "spin":
@@ -924,8 +929,9 @@ class MainWindow(QtWidgets.QMainWindow):
         if struct is not None and self.cell_on.isChecked() and not (f is not None and rep == "Surface (height)"):
             scene.add_cell_edges(p, struct)      # a crystal only (add_cell_edges draws nothing for a molecule)
 
-    def _render_field(self, f, struct, sampling_key=None):
-        """Draw `f` (None: the atoms alone).  `sampling_key`: the field is still being sampled -- overlay its progress."""
+    def _render_field(self, f, struct, sampling_key=None, note=""):
+        """Draw `f` (None: the atoms alone).  `sampling_key`: the field is still being sampled -- overlay its progress.  `note`: why there
+        is no field, written in the picture."""
         p = self.plotter
         rep = self.rep_box.currentText()
         rep_changed = rep != getattr(self, "_last_rep", None)   # switching rep re-frames the view
@@ -951,6 +957,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self._last_rep = rep
         self._sampling_key = sampling_key
         self._set_field_controls_enabled(sampling_key is None)
+        if note:
+            p.add_text(note, position="upper_left", font_size=11, name="note")
         if sampling_key is not None:
             p.add_text(self._sampling_text(sampling_key), position="upper_left", font_size=11, name="sampling")
             self._sampling_timer.start(1000)
@@ -981,6 +989,8 @@ class MainWindow(QtWidgets.QMainWindow):
             _r, key, sampler, struct = self._field_spec_for(run)
             if key in self._fld_cache:
                 panes.append((run, self._fld_cache[key], struct))
+            elif run.fields_why_not:                 # its label says so
+                panes.append((run, None, struct))
             else:                                    # sample this pane off-thread; redraw when it lands
                 panes.append((run, None, struct))
                 self._start_sample(key, sampler)
@@ -999,6 +1009,8 @@ class MainWindow(QtWidgets.QMainWindow):
                 p.subplot(0, idx)
                 self._draw_field(p, f, struct)
                 lbl = run.summary + (f"\nE = {run.energy:.4f} Ha" if run.energy is not None else "")
+                if f is None and run.fields_why_not:
+                    lbl += f"\nno 3D fields: {run.fields_why_not}"
                 p.add_text(lbl, font_size=9, color="w")
             p.link_views()                           # one camera drives both panes
         finally:
@@ -1141,11 +1153,22 @@ class MainWindow(QtWidgets.QMainWindow):
         self._render_field(f, self._snapshot[2])
         self.statusBar().showMessage(f"{run.summary}: {f.name} (a live snapshot; the run goes on -- select a run to leave it)")
 
+    _STOP, _END_NOW = "■ Stop", "✖ End now"
+
     def _stop_live_run(self):
+        """Stop at the next iteration; pressed again (now "End now"), end the run's process at once -- a long build or iteration."""
         run = getattr(self, "_live_run", None)
-        if run is not None:
+        if run is None:
+            return
+        if self.stop_btn.text() == self._END_NOW:
+            self.stop_btn.setEnabled(False)
+            run.end_now()
+            self.statusBar().showMessage(f"ending {run.summary} now …")
+        else:
             run.stop()
-            self.stop_btn.setEnabled(False); self.save_stop_btn.setEnabled(False)
+            can_end = hasattr(run.backend, "ends_now")
+            self.stop_btn.setText(self._END_NOW if can_end else self._STOP); self.stop_btn.setEnabled(can_end)
+            self.save_stop_btn.setEnabled(False)
             self.statusBar().showMessage(f"stopping {run.summary} at its next iteration …")
 
     def _save_and_stop_live_run(self):
@@ -1268,6 +1291,7 @@ class MainWindow(QtWidgets.QMainWindow):
         for r in self.ws.runs:
             if r.status in (RunStatus.PENDING, RunStatus.RUNNING):
                 r.stop()
+        self.ws.registry.close()                 # the calculations' processes end with the app
         try:
             self.plotter.close()
         except Exception:                        # noqa: BLE001 -- best effort on the way out

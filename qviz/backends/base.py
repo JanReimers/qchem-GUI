@@ -57,6 +57,9 @@ class RunStopped(RuntimeError):
     def __init__(self):
         super().__init__("stopped by the user")
 
+    def __reduce__(self):
+        return RunStopped, ()
+
 
 class Refused(RuntimeError):
     """The code refused the run (or its Build), in its own words, with the run record it filed before refusing -- its
@@ -65,12 +68,19 @@ class Refused(RuntimeError):
         super().__init__(text)
         self.record = record
 
+    def __reduce__(self):                 # it crosses from the calculation's process (qviz.worker)
+        return Refused, (str(self), self.record)
+
 
 class Trapped(Refused):
     """The run (or its Build) was ended by an invalid floating-point operation; `report` (qviz.traps.TrapReport) says what and where."""
     def __init__(self, report, record: dict):
-        super().__init__(f"an invalid floating-point operation was trapped {report.when}: {report.place}", record)
+        super().__init__(f"its process crashed {report.when}: {report.what}" if report.crashed else
+                         f"an invalid floating-point operation was trapped {report.when}: {report.place}", record)
         self.report = report
+
+    def __reduce__(self):
+        return Trapped, (self.report, self.record)
 
 
 @dataclass
@@ -86,6 +96,8 @@ class Result:
     resolved: dict = field(default_factory=dict)
     provenance: dict = field(default_factory=dict)
     failure: Optional[str] = None         # why the SCF did not converge, in the code's own words (SOLID²: its SCFFailure)
+    #: () -> why this run's 3D fields can no longer be drawn (its calculation was let go and it left no saved state), None: they can.
+    fields_gone: Optional[Callable[[], Optional[str]]] = None
     record: dict = field(default_factory=dict)   # the code's own run record (SOLID²: report::GlobalReport -- grids, basis, scf)
     state_file: Optional[str] = None      # the saved SCF state a later run can CONTINUE from (qviz.states); None: none saved
     #: e_n(k) along a k-path at the converged density, no SCF (SOLID²'s SolidRun.bands): (corners, labels, points_per_segment,
@@ -125,6 +137,11 @@ class BackendRegistry:
         if name not in self._by_name:
             raise KeyError(f"no back end {name!r}; known: {sorted(self._by_name)}")
         return self._by_name[name]
+
+    def close(self) -> None:
+        """The app is closing: a back end that keeps processes ends them."""
+        for b in self._by_name.values():
+            getattr(b, "close", lambda: None)()
 
     def names(self) -> list[str]:
         return list(self._by_name)
