@@ -90,6 +90,19 @@ class TheLibraryTranslates(unittest.TestCase):
         self.assertIn("_cell_length_a", cif)
         self.assertIn("Mg1 Mg", cif)
 
+    def test_the_symmetry_tolerance_reaches_the_library(self):
+        self.assertEqual(materials.import_tolerance(), 0.01)
+        # CsCl with Cl 0.02 angstrom off the centre along c (4mm); the file states a two-fold axis only
+        p = pathlib.Path(_tempfile.mkdtemp()) / "off.cif"
+        p.write_text("data_x\n_cell_length_a 4\n_cell_length_b 4\n_cell_length_c 4\n_cell_angle_alpha 90\n_cell_angle_beta 90\n"
+                     "_cell_angle_gamma 90\n_symmetry_space_group_name_H-M 'P 1 1 2'\nloop_\n_symmetry_equiv_pos_as_xyz\nx,y,z\n-x,-y,z\n"
+                     "loop_\n_atom_site_label\n_atom_site_fract_x\n_atom_site_fract_y\n_atom_site_fract_z\nCs1 0 0 0\nCl1 0.5 0.5 0.505\n")
+        spec, strict = materials.import_file(str(p))
+        loose_spec, loose = materials.import_file(str(p), 0.05)
+        self.assertIn("(8 point operations against 2)", strict[0])
+        self.assertIn("(48 point operations against 2)", loose[0])
+        self.assertEqual(spec.structure.sites, loose_spec.structure.sites, "the structure is the file's either way")
+
     def test_a_refused_import_says_why_in_the_library_s_words(self):
         d = pathlib.Path(_tempfile.mkdtemp())
         p = d / "half.cif"

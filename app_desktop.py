@@ -323,7 +323,8 @@ class MainWindow(QtWidgets.QMainWindow):
 
         m = self.menuBar().addMenu("&File")
         m.addAction("Import molecule (xyz)…", self._import_xyz)
-        m.addAction("Import crystal (CIF / POSCAR / extended xyz)…", self._import_crystal)
+        m.addAction("Import crystal (CIF / POSCAR / extended xyz)…", lambda: self._import_crystal())
+        m.addAction("Import crystal, advanced…", lambda: self._import_crystal(advanced=True))
         m.addAction("Export structure (xyz)…", self._export_xyz)
         m.addAction("Export crystal (CIF / POSCAR / extended xyz)…", self._export_crystal)
         m.addSeparator()
@@ -480,14 +481,25 @@ class MainWindow(QtWidgets.QMainWindow):
         self.setup.set_structure(label, numbers, positions)   # into the draft; the user clicks ▶ Run
         self._setup_dock.raise_()
 
-    def _import_crystal(self):
+    def _import_crystal(self, advanced: bool = False):
         """The LIBRARY translates the file into a materials entry (qchem.CrystalFiles); the draft becomes that crystal.  What
-        it refuses (a partial occupancy, ...) or warns about (a space group it detects differently) is said in its words."""
+        it refuses (a partial occupancy, ...) or warns about (a space group it detects differently) is said in its words.
+        `advanced` asks for the tolerance of that symmetry check first."""
         path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Import crystal", "", materials.IMPORT_FILTER)
         if not path:
             return
         try:
-            spec, warnings = materials.import_file(path)
+            tolerance = None
+            if advanced:
+                default = materials.import_tolerance()
+                tolerance, ok = QtWidgets.QInputDialog.getDouble(
+                    self, "Import crystal, advanced",
+                    "Symmetry tolerance (Å): how far an atom may miss its image when the symmetry a CIF states is checked.\n"
+                    f"The default, {default:g}, suits a file with four decimals; raise it for one with fewer.\n"
+                    "It changes the warning only, never the structure.", default, 1e-4, 1.0, 4)
+                if not ok:
+                    return
+            spec, warnings = materials.import_file(path, tolerance)
         except materials.MaterialsError as e:
             self.statusBar().showMessage(f"crystal import refused: {e}")
             QtWidgets.QMessageBox.warning(self, "Import crystal", str(e)); return

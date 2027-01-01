@@ -102,9 +102,16 @@ def pick(material: dict) -> RunSpec:
     return spec_of(material["name"], e, material["lattice_bohr"], source)
 
 
-def import_file(path: str) -> tuple[RunSpec, list[str]]:
-    """File > Import crystal: the library translates the file; (the draft spec, the library's warnings)."""
-    out = ask("import", path=path)
+def import_tolerance() -> float:
+    """The library's default for `import_file`'s tolerance, in angstrom."""
+    return ask("importOptions")["symmetryToleranceAngstrom"]
+
+
+def import_file(path: str, symmetry_tolerance: float | None = None) -> tuple[RunSpec, list[str]]:
+    """File > Import crystal: the library translates the file; (the draft spec, the library's warnings).
+    `symmetry_tolerance` (angstrom; None: the library's default) is how far an atom may miss its image when the library checks
+    the symmetry a CIF states.  It changes that warning only, never the structure."""
+    out = ask("import", path=path, **({} if symmetry_tolerance is None else {"symmetryToleranceAngstrom": symmetry_tolerance}))
     e = out["entry"]
     return spec_of(out["name"], e, out["lattice_bohr"], {"import": e["provenance"], "comment": e.get("comment", "")}), out["warnings"]
 

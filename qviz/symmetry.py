@@ -5,54 +5,21 @@ DETECTED, never imposed: what the positions (and, for a crystal, the site moment
 blocked by it is a separate, stated choice in the spec (accuracy.scf.impose_symmetry); a user may impose a subgroup of
 what is detected, never more.
 
-A crystal's operations come back as integer matrices W in lattice coordinates; their crystal CLASS (one of the 32) is
-named here from the rotation types, which (det W, tr W) fixes in any basis.  A magnetic decoration is seen by giving
-each site a species label that carries its moment's sign: the result is the SPIN-PRESERVING subgroup (the unitary half
-of the Shubnikov group; the moment-flipping half is not named here).
+The library names a crystal's CLASS (one of the 32) by its Schoenflies symbol; the Hermann-Mauguin one is added here.  With
+the signs of the site moments the answer is the SPIN-PRESERVING subgroup (the unitary half of the Shubnikov group; the
+moment-flipping half is not named here).
 """
 from __future__ import annotations
 
-from collections import Counter
-from typing import Optional
-
 from .spec import RunSpec
 
-# rotation type from (det, trace): 2/3/4/6 proper, "-1" inversion, "m" mirror, "-3"/"-4"/"-6" improper
-_TYPE = {(1, 3): "1", (1, -1): "2", (1, 0): "3", (1, 1): "4", (1, 2): "6",
-         (-1, -3): "-1", (-1, 1): "m", (-1, 0): "-3", (-1, -1): "-4", (-1, -2): "-6"}
-_ORDER = ("2", "3", "4", "6", "-1", "m", "-3", "-4", "-6")
-#: the 32 crystal classes: (Hermann-Mauguin, Schoenflies) keyed by the counts of each non-identity rotation type
-_CLASSES = {
-    (0, 0, 0, 0, 0, 0, 0, 0, 0): ("1", "C1"),         (0, 0, 0, 0, 1, 0, 0, 0, 0): ("-1", "Ci"),
-    (1, 0, 0, 0, 0, 0, 0, 0, 0): ("2", "C2"),         (0, 0, 0, 0, 0, 1, 0, 0, 0): ("m", "Cs"),
-    (1, 0, 0, 0, 1, 1, 0, 0, 0): ("2/m", "C2h"),      (3, 0, 0, 0, 0, 0, 0, 0, 0): ("222", "D2"),
-    (1, 0, 0, 0, 0, 2, 0, 0, 0): ("mm2", "C2v"),      (3, 0, 0, 0, 1, 3, 0, 0, 0): ("mmm", "D2h"),
-    (1, 0, 2, 0, 0, 0, 0, 0, 0): ("4", "C4"),         (1, 0, 0, 0, 0, 0, 0, 2, 0): ("-4", "S4"),
-    (1, 0, 2, 0, 1, 1, 0, 2, 0): ("4/m", "C4h"),      (5, 0, 2, 0, 0, 0, 0, 0, 0): ("422", "D4"),
-    (1, 0, 2, 0, 0, 4, 0, 0, 0): ("4mm", "C4v"),      (3, 0, 0, 0, 0, 2, 0, 2, 0): ("-42m", "D2d"),
-    (5, 0, 2, 0, 1, 5, 0, 2, 0): ("4/mmm", "D4h"),    (0, 2, 0, 0, 0, 0, 0, 0, 0): ("3", "C3"),
-    (0, 2, 0, 0, 1, 0, 2, 0, 0): ("-3", "S6"),        (3, 2, 0, 0, 0, 0, 0, 0, 0): ("32", "D3"),
-    (0, 2, 0, 0, 0, 3, 0, 0, 0): ("3m", "C3v"),       (3, 2, 0, 0, 1, 3, 2, 0, 0): ("-3m", "D3d"),
-    (1, 2, 0, 2, 0, 0, 0, 0, 0): ("6", "C6"),         (0, 2, 0, 0, 0, 1, 0, 0, 2): ("-6", "C3h"),
-    (1, 2, 0, 2, 1, 1, 2, 0, 2): ("6/m", "C6h"),      (7, 2, 0, 2, 0, 0, 0, 0, 0): ("622", "D6"),
-    (1, 2, 0, 2, 0, 6, 0, 0, 0): ("6mm", "C6v"),      (3, 2, 0, 0, 0, 4, 0, 0, 2): ("-6m2", "D3h"),
-    (7, 2, 0, 2, 1, 7, 2, 0, 2): ("6/mmm", "D6h"),    (3, 8, 0, 0, 0, 0, 0, 0, 0): ("23", "T"),
-    (3, 8, 0, 0, 1, 3, 8, 0, 0): ("m-3", "Th"),       (9, 8, 6, 0, 0, 0, 0, 0, 0): ("432", "O"),
-    (3, 8, 0, 0, 0, 6, 0, 6, 0): ("-43m", "Td"),      (9, 8, 6, 0, 1, 9, 8, 6, 0): ("m-3m", "Oh"),
+#: the 32 crystal classes: Schoenflies (the library's name) -> Hermann-Mauguin
+_HERMANN_MAUGUIN = {
+    "C1": "1", "Ci": "-1", "C2": "2", "Cs": "m", "C2h": "2/m", "D2": "222", "C2v": "mm2", "D2h": "mmm", "C4": "4",
+    "S4": "-4", "C4h": "4/m", "D4": "422", "C4v": "4mm", "D2d": "-42m", "D4h": "4/mmm", "C3": "3", "S6": "-3",
+    "D3": "32", "C3v": "3m", "D3d": "-3m", "C6": "6", "C3h": "-6", "C6h": "6/m", "D6": "622", "C6v": "6mm",
+    "D3h": "-6m2", "D6h": "6/mmm", "T": "23", "Th": "m-3", "O": "432", "Td": "-43m", "Oh": "m-3m",
 }
-
-
-def crystal_class(W: list[float]) -> Optional[tuple[str, str]]:
-    """(Hermann-Mauguin, Schoenflies) of the point group whose linear parts are `W` (flat row-major 3x3 each), or None
-    when they are not one of the 32 classes (a non-primitive cell can repeat a W)."""
-    mats = {tuple(round(x) for x in W[k:k + 9]) for k in range(0, len(W), 9)}
-    types = Counter()
-    for m in mats:
-        det = (m[0] * (m[4] * m[8] - m[5] * m[7]) - m[1] * (m[3] * m[8] - m[5] * m[6]) + m[2] * (m[3] * m[7] - m[4] * m[6]))
-        types[_TYPE.get((det, m[0] + m[4] + m[8]), "?")] += 1
-    if types["?"] or types["1"] != 1:
-        return None
-    return _CLASSES.get(tuple(types[t] for t in _ORDER))
 
 
 def _sign(x: float) -> int:
@@ -78,15 +45,14 @@ def detected(spec: RunSpec, qc) -> list[str]:
         frac = [x for s in st.sites for x in s.frac]
         out = []
 
-        def line(what: str, species: list[int]) -> str:
-            g = qc.space_group(L, species, frac)
-            cls = crystal_class(g["W"])
-            name = f"class {cls[0]} ({cls[1]})" if cls else "class not named (non-primitive cell?)"
+        def line(what: str, **moments) -> str:
+            g = qc.space_group(L, [s.Z for s in st.sites], frac, **moments)
+            name = f"class {_HERMANN_MAUGUIN.get(g['symbol'], '?')} ({g['symbol']})"
             return f"{what}: {g['order']} operations, {name}, {'symmorphic' if g['symmorphic'] else 'non-symmorphic'}"
-        out.append(line("space group", [s.Z for s in st.sites]))
+        out.append(line("space group"))
         m = spec.physics.spin.site_moments
         if spec.physics.spin.polarized and m and any(m):
-            out.append(line("with the site moments (spin-preserving)", [4 * s.Z + 1 + _sign(x) for s, x in zip(st.sites, m)]))
+            out.append(line("with the site moments (spin-preserving)", moments=[_sign(x) for x in m]))
         return out
     except Exception as e:                            # noqa: BLE001 -- a readout, never a crash
         return [f"detection failed: {e}"]
